@@ -276,7 +276,7 @@ class GameScene:
             ai.think.reset(ai.name, player.player_id)
             self.ctrl.ai_thinking = True
             task_config = self.ctrl.config.to_dict()
-            if ai.name in ("mcts", "alphabeta"):
+            if self._analysis_dir:
                 task_config["analysis_dir"] = self._analysis_dir
             if not runner.submit(self.ctrl.board.copy(), ai.name,
                                  player.player_id,

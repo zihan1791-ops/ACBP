@@ -10,6 +10,7 @@ Alpha-Beta 还是随机策略；新增算法时只需继承本类并实现 selec
 """
 
 from abc import ABC, abstractmethod
+import sys
 from typing import Optional, Tuple
 
 from .think_state import ThinkState
@@ -31,6 +32,7 @@ class BaseAI(ABC):
         self.config = config
         # 思考过程状态：界面实时读取并可视化
         self.think = ThinkState()
+        self.execution_trace = None
 
     @abstractmethod
     def select_move(self, board, on_progress=None) -> Optional[Tuple[int, int]]:
@@ -54,6 +56,9 @@ class BaseAI(ABC):
 
     def _emit(self, on_progress) -> None:
         """向界面推送一次思考进度（若提供了回调）。"""
+        # Short decisions may finish before the periodic sampler first wakes.
+        if self.execution_trace and not self.execution_trace.last:
+            self.execution_trace.sample(sys._getframe(1))
         if on_progress is not None:
             on_progress(self.think)
 

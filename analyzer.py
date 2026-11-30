@@ -13,6 +13,8 @@ from tkinter import filedialog, messagebox, ttk
 from core import BOARD_CLASSES
 from core.chess.board import decode_sq, piece_name, piece_side
 from utils.paths import resolve_path
+from ui import analyzer_style as colors
+from ui.execution_view import ExecutionWindow
 
 
 def open_record(path):
@@ -53,6 +55,7 @@ class Analyzer:
         self.auto_opened = set()
         self.game_process = None
         self.after_id = None
+        self.code_window = None
         self.follow = tk.BooleanVar(value=True)
         self.rollouts = tk.BooleanVar(value=bool(folder and (folder / "rollouts.enabled").exists()))
         self.summary = tk.StringVar(value="启动对局或打开一组已有的搜索记录。")
@@ -60,14 +63,17 @@ class Analyzer:
         self.index = tk.StringVar(value="0")
         self.slider = tk.DoubleVar(value=1)
         window.title("ACBP 搜索分析器")
-        window.geometry("1090x705")
-        window.minsize(800, 550)
-        main = ttk.Frame(window, padding=12)
+        window.geometry("1120x780")
+        window.minsize(850, 620)
+        colors.install(window)
+        colors.masthead(window, "搜索分析器")
+        main = ttk.Frame(window, padding=(18, 12))
         main.pack(fill="both", expand=True)
         top = ttk.Frame(main)
         top.pack(fill="x")
-        ttk.Button(top, text="启动对局", command=self.launch).pack(side="left")
+        ttk.Button(top, text="启动对局", style="Primary.TButton", command=self.launch).pack(side="left")
         ttk.Button(top, text="打开记录目录", command=self.browse).pack(side="left", padx=6)
+        ttk.Button(top, text="执行代码 ↗", command=self.open_code).pack(side="right")
         ttk.Checkbutton(top, text="跟随实时搜索", variable=self.follow,
                         command=self.refresh).pack(side="left", padx=8)
         ttk.Checkbutton(top, text="记录模拟明细（下一手生效）", variable=self.rollouts,
@@ -75,7 +81,7 @@ class Analyzer:
         self.searches = ttk.Combobox(main, state="readonly")
         self.searches.pack(fill="x", pady=(10, 4))
         self.searches.bind("<<ComboboxSelected>>", self.choose)
-        ttk.Label(main, textvariable=self.summary).pack(anchor="w", pady=4)
+        ttk.Label(main, textvariable=self.summary, style="Muted.TLabel").pack(anchor="w", pady=(0, 8))
         panes = ttk.Panedwindow(main, orient="horizontal")
         panes.pack(fill="both", expand=True)
         left = ttk.Frame(panes)
@@ -83,26 +89,31 @@ class Analyzer:
         panes.add(left, weight=3)
         panes.add(right, weight=2)
         self.tree = ttk.Treeview(left, columns=("state",), selectmode="browse")
-        self.tree.heading("#0", text="搜索树 · 展开节点查看后续走法")
-        self.tree.heading("state", text="当前统计")
+        self.tree.heading("#0", text="搜索节点", anchor="w")
+        self.tree.heading("state", text="当前统计", anchor="w")
         self.tree.column("#0", width=245)
         self.tree.column("state", width=195)
         scroll = ttk.Scrollbar(left, command=self.tree.yview)
         scroll.pack(side="right", fill="y")
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.pack(fill="both", expand=True)
-        self.tree.tag_configure("skip", foreground="#867767")
+        self.tree.tag_configure("skip", foreground=colors.MUTED)
+        self.tree.tag_configure("alt", background="#f5f7fd")
+        self.waiting = ttk.Label(left, text="等待搜索记录", style="Muted.TLabel", padding=10)
+        self.waiting.place(relx=.5, rely=.45, anchor="center")
         self.tree.bind("<<TreeviewOpen>>", self.expand)
         self.tree.bind("<<TreeviewSelect>>", lambda _: self.inspect())
         self.tree.bind("<ButtonPress-1>", lambda _: self.follow.set(False))
         self.tree.bind("<KeyPress>", lambda _: self.follow.set(False))
-        ttk.Label(right, text="节点局面", font=("", 13, "bold")).pack(anchor="w")
-        self.canvas = tk.Canvas(right, width=310, height=310, background="#f3ead8", highlightthickness=0)
+        ttk.Label(right, text="节点局面", style="Section.TLabel").pack(anchor="w")
+        self.canvas = tk.Canvas(right, width=310, height=290, background="#e7edf8", highlightthickness=0)
         self.canvas.pack(fill="both", expand=True, pady=6)
         self.canvas.bind("<Configure>", lambda _: self.inspect())
         ttk.Label(right, textvariable=self.details, wraplength=330, justify="left").pack(anchor="w")
-        self.log = tk.Text(right, height=4, width=28, wrap="word", state="disabled")
-        ttk.Label(right, text="时间轴事件明细").pack(anchor="w")
+        self.log = tk.Text(right, height=3, width=28, wrap="word", state="disabled",
+                           bg=colors.WHITE, fg=colors.INK, font=(colors.FONT, 10), relief="flat",
+                           highlightthickness=1, highlightbackground=colors.LINE, padx=8, pady=6)
+        ttk.Label(right, text="事件明细", style="Section.TLabel").pack(anchor="w")
         self.log.pack(fill="x", pady=6)
         bar = ttk.Frame(main)
         bar.pack(fill="x", pady=(10, 0))
@@ -129,6 +140,18 @@ class Analyzer:
         if self.db:
             self.db.close()
         self.window.destroy()
+
+    def open_code(self):
+        if self.code_window and self.code_window.window.winfo_exists():
+            self.code_window.window.deiconify()
+            self.code_window.window.lift()
+        else:
+            self.code_window = ExecutionWindow(self.window)
+        self.sync_code()
+
+    def sync_code(self):
+        if self.code_window and self.code_window.window.winfo_exists():
+            self.code_window.sync(self.folder, self.path, None if self.follow.get() else self.cursor)
 
     def launch(self):
         if self.game_process and self.game_process.poll() is None:
@@ -157,6 +180,9 @@ class Analyzer:
             self.db.close()
         self.db = self.path = None
         self.paths = []
+        if self.code_window and self.code_window.window.winfo_exists():
+            self.code_window.reset()
+        self.waiting.place(relx=.5, rely=.45, anchor="center")
         self.searches.set("")
         self.searches["values"] = ()
         self.tree.delete(*self.tree.get_children())
@@ -184,6 +210,7 @@ class Analyzer:
 
     def load(self, path):
         db, info = open_record(path)
+        self.waiting.place_forget()
         if self.db:
             self.db.close()
         self.db, self.info, self.path = db, info, path
@@ -201,6 +228,7 @@ class Analyzer:
     def poll(self):
         try:
             self.refresh()
+            self.sync_code()
         except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
             self.summary.set(f"等待读取记录 · {exc}")
         self.after_id = self.window.after(300, self.poll)
@@ -211,11 +239,24 @@ class Analyzer:
         paths = sorted(self.folder.glob("*.sqlite"), reverse=True)
         if paths != self.paths:
             self.paths = paths
-            self.searches["values"] = [p.stem.rsplit("_", 1)[0] for p in paths]
+            self.searches["values"] = [self.search_label(p) for p in paths]
         if paths and (self.db is None or self.follow.get() and paths[0] != self.path):
             self.load(paths[0])
         elif self.db:
             self.update_time(self.follow.get())
+
+    @staticmethod
+    def search_label(path):
+        fields = path.stem.split("_")
+        if len(fields) != 6:
+            return path.stem
+        stamp, game, ply, side, algorithm, _ = fields
+        try:
+            when = datetime.strptime(stamp, "%Y%m%d-%H%M%S-%f").strftime("%m-%d %H:%M:%S")
+            game = {"gomoku":"五子棋", "go":"围棋", "othello":"黑白棋", "chess":"中国象棋"}.get(game, game)
+            return f"{game}   ·   第 {int(ply)} 手   ·   {side}方 {algorithm}     {when}"
+        except ValueError:
+            return path.stem
 
     def update_time(self, live):
         self.latest = self.db.execute("select max(step) from events").fetchone()[0] or 0
@@ -266,6 +307,7 @@ class Analyzer:
         if self.db:
             self.follow.set(False)
             self.show(max(1, min(step, self.latest)))
+            self.sync_code()
 
     def show(self, step):
         self.cursor = step
@@ -336,7 +378,7 @@ class Analyzer:
         for iid in self.tree.get_children(parent):
             if iid not in ids:
                 self.tree.delete(iid)
-        for node, raw, label in rows:
+        for index, (node, raw, label) in enumerate(rows):
             iid = str(node)
             move = json.loads(raw)
             title = f"{self.coord(move)}  {label}" if move is not None else label
@@ -345,7 +387,8 @@ class Analyzer:
                 self.tree.item(iid, values=values)
             else:
                 self.tree.insert(parent, "end", iid=iid, text=title, values=values,
-                                 tags=("skip",) if label == "剪枝跳过" else ())
+                                 tags=(("skip",) if label == "剪枝跳过" else ()) +
+                                      (("alt",) if index % 2 else ()))
             if self.tree.item(iid, "open"):
                 self.fill(iid)
             else:
@@ -424,11 +467,11 @@ class Analyzer:
         for r, line in enumerate(cells):
             for c, value in enumerate(line):
                 x, y = ox+c*unit, oy+r*unit
-                self.canvas.create_rectangle(x,y,x+unit,y+unit,outline="#bbae92")
+                self.canvas.create_rectangle(x,y,x+unit,y+unit,outline="#b6c5df")
                 if value:
                     dark = (piece_side(value) if chess else value) == 1
                     self.canvas.create_oval(x+2,y+2,x+unit-2,y+unit-2,
-                                            fill="#323431" if dark else "#fffdf5", outline="#55534d")
+                                            fill="#273757" if dark else colors.WHITE, outline="#7083a6")
                     if chess:
                         self.canvas.create_text(x+unit/2,y+unit/2,text=piece_name(value),
                                                 fill="white" if dark else "black")

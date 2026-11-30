@@ -9,6 +9,7 @@ Edax 黑白棋专用 AI：对外仍是 BaseAI.select_move(board, on_progress)，
 """
 
 import time
+from ai.execution_trace import trace_execution
 from typing import Optional, Tuple
 
 from ai.base_ai import BaseAI
@@ -23,6 +24,7 @@ class EdaxAI(BaseAI):
     name = "edax"
     display_name = "Edax"
 
+    @trace_execution
     def select_move(self, board, on_progress=None) -> Optional[Tuple[int, int]]:
         if type(board).__name__ != "OthelloBoard":
             from ai.alpha_beta import AlphaBetaAI

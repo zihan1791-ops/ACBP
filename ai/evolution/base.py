@@ -14,6 +14,7 @@
 """
 
 import random
+from ai.execution_trace import trace_execution
 from typing import List, Optional, Tuple
 
 from ai.accel import backend_name, batch_scores
@@ -158,6 +159,7 @@ class EvolutionaryAI(BaseAI):
 
     # -------------------- 对外唯一入口 --------------------
 
+    @trace_execution
     def select_move(self, board, on_progress=None) -> Optional[Tuple[int, int]]:
         self._begin_think()
         # 推演视野按棋种自适应：象棋将军过滤贵、19 路围棋气计算贵

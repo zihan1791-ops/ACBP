@@ -13,6 +13,7 @@ from config.args import load_config
 from core.base_board import BLACK
 from core.othello.board import OthelloBoard
 from ui.ai_runner import AiRunner
+from ui.execution_view import Samples
 
 
 def settings():
@@ -21,6 +22,25 @@ def settings():
 
 
 class SearchTreeTests(unittest.TestCase):
+    def test_quick_search_and_incomplete_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ai = create_ai("random", BLACK, settings())
+            ai.analysis_dir = tmp
+            ai.select_move(OthelloBoard(8))
+            self.assertFalse(list(Path(tmp).glob("*.sqlite")))
+            feed = Samples(next(Path(tmp).glob("*.lines")))
+            feed.read()
+            self.assertTrue(feed.samples)
+            offset = feed.offset
+            with feed.path.open("ab") as out:
+                out.write(b'{"kind":"end",')
+            feed.read()
+            self.assertEqual(feed.offset, offset)
+            with feed.path.open("ab") as out:
+                out.write(b'"status":"ok"}\n')
+            feed.read()
+            self.assertEqual(feed.end, "ok")
+
     def test_record_all_nodes(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -40,6 +60,14 @@ class SearchTreeTests(unittest.TestCase):
                     last = db.execute("select kind,data from events order by step desc limit 1").fetchone()
                     self.assertEqual(last[0], "完成")
                     self.assertEqual(json.loads(last[1])["move"], list(selected))
+                    feed = Samples(path.with_suffix(".lines"))
+                    feed.read()
+                    self.assertEqual(feed.end, "本手完成")
+                    self.assertTrue(feed.samples)
+                    for sample in feed.samples:
+                        self.assertTrue(sample["stack"][0][1].endswith("select_move"))
+                        for file, _, line in sample["stack"]:
+                            self.assertTrue(feed.sources[file].splitlines()[line-1].strip())
                     positions = {0: []}
                     for node, parent, raw, label in db.execute("select * from nodes order by id"):
                         move = json.loads(raw)
@@ -65,14 +93,26 @@ class SearchTreeTests(unittest.TestCase):
             runner = AiRunner()
             try:
                 cfg = dict(settings().to_dict(), analysis_dir=folder)
-                self.assertTrue(runner.submit(OthelloBoard(8), "alphabeta", BLACK, cfg))
+                cfg.update(mcts_iterations=50000, mcts_time=1.2)
+                self.assertTrue(runner.submit(OthelloBoard(8), "mcts", BLACK, cfg))
                 deadline = time.monotonic() + 12
+                feed = None
+                live_sample = False
                 while time.monotonic() < deadline:
+                    if feed is None:
+                        path = next(Path(folder).glob("*.lines"), None)
+                        if path:
+                            feed = Samples(path)
+                    if feed:
+                        feed.read()
+                        live_sample |= bool(feed.samples and not feed.end)
                     msg = runner.poll()
                     if msg and msg[0] in ("done", "error"):
                         break
                     time.sleep(.01)
                 self.assertTrue(msg and msg[0] == "done", msg)
+                self.assertTrue(live_sample)
+                self.assertTrue(any(len(s["stack"]) > 1 for s in feed.samples))
                 db, info = open_record(next(Path(folder).glob("*.sqlite")))
                 try:
                     move = db.execute("select data from events where kind='完成'").fetchone()[0]
@@ -105,6 +145,27 @@ class SearchTreeTests(unittest.TestCase):
                 viewer.follow.set(True)
                 viewer.refresh()
                 self.assertEqual(viewer.cursor, viewer.latest)
+                viewer.open_code()
+                code = viewer.code_window
+                self.assertGreaterEqual(code.index, 0)
+                self.assertTrue(code.source.tag_ranges("active"))
+                code.toggle()
+                index = code.index
+                viewer.seek(1)
+                self.assertEqual(code.index, index)
+                code.toggle()
+                viewer.sync_code()
+                # A quick first Python call may already have returned at root event 1.
+                eligible = [i for i, s in enumerate(code.feed.samples) if s["step"] <= viewer.cursor]
+                self.assertEqual(code.index, eligible[-1] if eligible else -1)
+                viewer.follow.set(True)
+                code.feed.path.unlink()   # older recordings have only the tree
+                viewer.sync_code()
+                self.assertIn("没有源码采样", code.status.get())
+                self.assertTrue(viewer.tree.exists("1"))
+                code.window.destroy()
+                viewer.open_code()
+                self.assertTrue(viewer.code_window.window.winfo_exists())
             finally:
                 viewer.close()
 

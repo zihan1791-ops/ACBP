@@ -14,6 +14,7 @@ Alpha-Beta 剪枝极大极小（Minimax）搜索 —— 强化版。
 """
 
 import math
+from ai.execution_trace import trace_execution
 from typing import Optional, Tuple
 
 from .base_ai import BaseAI
@@ -50,6 +51,7 @@ class AlphaBetaAI(BaseAI):
     # -------------------- 对外接口 --------------------
 
     @record_search
+    @trace_execution
     def select_move(self, board, on_progress=None) -> Optional[Tuple[int, int]]:
         """在候选步中选出 Alpha-Beta 迭代加深评估最优的一步。"""
         legal = candidate_moves(board)

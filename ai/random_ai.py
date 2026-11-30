@@ -7,6 +7,7 @@
 """
 
 import random
+from ai.execution_trace import trace_execution
 from typing import Optional, Tuple
 
 from .base_ai import BaseAI
@@ -18,6 +19,7 @@ class RandomAI(BaseAI):
     name = "random"
     display_name = "随机"
 
+    @trace_execution
     def select_move(self, board, on_progress=None) -> Optional[Tuple[int, int]]:
         legal = board.get_legal_moves()
         if not legal:

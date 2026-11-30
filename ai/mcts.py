@@ -41,6 +41,7 @@
 
 import math
 import random
+from ai.execution_trace import trace_execution
 from typing import Optional, Tuple, List
 
 from .base_ai import BaseAI
@@ -182,6 +183,7 @@ class MCTSAI(BaseAI):
     # ==================== 对外接口:一次完整的决策 ====================
 
     @record_search
+    @trace_execution
     def select_move(self, board, on_progress=None) -> Optional[Tuple[int, int]]:
         """
         执行一轮 MCTS 迭代,返回根节点下最优走法。
