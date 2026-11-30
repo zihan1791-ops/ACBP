@@ -191,6 +191,7 @@ class Analyzer:
         self.write_log("")
         self.follow.set(True)
         self.summary.set(f"等待搜索记录 · {folder}")
+        self.sync_code()
 
     def set_rollouts(self):
         if self.folder:

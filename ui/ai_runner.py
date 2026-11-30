@@ -68,6 +68,8 @@ def _worker(task_q, result_q) -> None:
             if ai is None:
                 result_q.put(("error", gen, "无法创建 AI 实例"))
                 continue
+            if cfg_dict.get("analysis_dir"):
+                ai._analysis_heartbeat = lambda: result_q.put(("analysis_alive", gen, None))
 
             last_emit = 0.0
 

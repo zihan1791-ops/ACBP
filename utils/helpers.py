@@ -5,6 +5,10 @@
 """
 
 import time
+from contextvars import ContextVar
+
+# Each search can deduct time spent waiting for the source viewer.
+move_clock = ContextVar("move_clock", default=time.perf_counter)
 
 
 def clamp(value: int, low: int, high: int) -> int:
@@ -37,15 +41,15 @@ class MoveTimer:
 
     def start(self) -> None:
         """记录当前时刻作为计时起点。"""
-        self._start = time.perf_counter()
+        self._start = move_clock.get()()
 
     @property
     def timeout(self) -> bool:
         """是否已经超过时间上限；未设置上限时恒为 False。"""
         if self.limit <= 0:
             return False
-        return (time.perf_counter() - self._start) >= self.limit
+        return self.elapsed() >= self.limit
 
     def elapsed(self) -> float:
         """返回自 start() 起经过的秒数。"""
-        return time.perf_counter() - self._start
+        return move_clock.get()() - self._start

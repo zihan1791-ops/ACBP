@@ -21,7 +21,10 @@ cancel() 终止 worker 后复用同一对 multiprocessing.Queue，Windows spawn
 
 import os
 import sys
+import tempfile
 import time
+from pathlib import Path
+from unittest.mock import patch
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["ACBP_AI_MODE"] = "async"
@@ -33,6 +36,8 @@ from core.base_board import BLACK
 from core.gomoku.board import GomokuBoard
 from ui import ai_runner
 from ui.app import App
+from ui.execution_view import ViewerLease
+from ui.execution_record import Samples
 
 OPTS = {"game_kind": "gomoku", "mode": "ai_vs_ai",
         "p1_ai": "random", "p2_ai": "random", "board_size": 9}
@@ -143,6 +148,41 @@ def main() -> None:
     before = len(app.controller.moves)
     app.scene.update()
     check("同步模式仍能继续落子", len(app.controller.moves) > before)
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"ACBP_ANALYSIS_DIR": tmp}):
+        folder = Path(tmp)
+        lease = ViewerLease()
+        cfg = load_config(["--game", "othello", "--mode", "ai_vs_ai",
+                           "--p1-ai", "alphabeta", "--p2-ai", "random",
+                           "--ab-depth", "1", "--ab-time", "0.2",
+                           "--mcts-time", "0", "--evo-time", "0"])
+        app = App(cfg)
+        feed = None
+        stopped_at = None
+        deadline = time.monotonic() + 15
+        try:
+            while time.monotonic() < deadline:
+                lease.attach(folder)
+                app.scene.update()
+                if feed is None:
+                    path = next(folder.glob("*.lines"), None)
+                    if path:
+                        feed = Samples(path)
+                if feed:
+                    feed.read()
+                    if feed.waiting and stopped_at is None:
+                        stopped_at = time.monotonic()
+                    if stopped_at and time.monotonic() - stopped_at > 7.5:
+                        break
+                time.sleep(.02)
+            check("暂停超过看门狗时限后仍保留同一搜索与棋盘",
+                  stopped_at and len(feed.samples) == 1 and not app.controller.moves
+                  and app.scene._ai_mode == "async" and app.scene._ai_retry == 0
+                  and len(list(folder.glob("*.lines"))) == 1)
+        finally:
+            lease.release()
+        check("继续后本手正常落子", wait_moves(app, 1))
+        ai_runner.shutdown_shared()
 
     ai_runner.shutdown_shared()
     pygame.quit()

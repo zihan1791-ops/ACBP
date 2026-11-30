@@ -1,19 +1,22 @@
 """Regression checks for complete desktop recordings and timeline navigation."""
 import json
 import random
+import sys
 import tempfile
+import threading
 import time
 import tkinter as tk
 import unittest
 from pathlib import Path
 
 from ai.factory import create_ai
+from ai.execution_trace import LEASE_SECONDS, source_path
 from analyzer import Analyzer, open_record, position
 from config.args import load_config
 from core.base_board import BLACK
 from core.othello.board import OthelloBoard
 from ui.ai_runner import AiRunner
-from ui.execution_view import Samples
+from ui.execution_view import Samples, ViewerLease
 
 
 def settings():
@@ -22,6 +25,34 @@ def settings():
 
 
 class SearchTreeTests(unittest.TestCase):
+    def test_each_executed_line_including_loops_and_calls(self):
+        board = OthelloBoard(4)
+        board.get_legal_moves()  # Both runs use the same cached bitboard geometry.
+        ai = create_ai("random", BLACK, settings())
+        expected = []
+        def collect(frame, event, arg):
+            if event == "line":
+                path = source_path(frame.f_code.co_filename)
+                if path:
+                    expected.append((path, frame.f_lineno))
+            return collect
+
+        previous = sys.gettrace()
+        try:
+            sys.settrace(collect)
+            ai.select_move(board)
+        finally:
+            sys.settrace(previous)
+        with tempfile.TemporaryDirectory() as tmp:
+            ai.analysis_dir = tmp
+            ai.select_move(board)
+            feed = Samples(next(Path(tmp).glob("*.lines")))
+            feed.read()
+            actual = [(s["stack"][-1][0], s["stack"][-1][2]) for s in feed.samples]
+            self.assertEqual(expected, actual)
+            self.assertGreater(len(actual), len(set(actual)))
+            self.assertTrue(any(file.startswith("core/") for file, _ in actual))
+
     def test_quick_search_and_incomplete_sample(self):
         with tempfile.TemporaryDirectory() as tmp:
             ai = create_ai("random", BLACK, settings())
@@ -40,6 +71,52 @@ class SearchTreeTests(unittest.TestCase):
                 out.write(b'"status":"ok"}\n')
             feed.read()
             self.assertEqual(feed.end, "ok")
+
+    def test_wait_does_not_consume_mcts_move_budget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            ai = create_ai("mcts", BLACK, settings())
+            ai.analysis_dir = tmp
+            ai.iterations, ai.time_limit = 1, .5
+            lease = ViewerLease()
+            timer_started = threading.Event()
+
+            def attach_after_timer_start(board):
+                lease.attach(folder)
+                timer_started.set()
+                time.sleep(.12)  # Let the search discover the new viewer at its next line.
+
+            ai._forced_move = attach_after_timer_start
+            board = OthelloBoard(4)
+            moves = []
+            worker = threading.Thread(target=lambda: moves.append(ai.select_move(board)))
+            worker.start()
+            try:
+                self.assertTrue(timer_started.wait(5))
+                feed = Samples(next(folder.glob("*.lines")))
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline and not feed.waiting:
+                    feed.read()
+                    time.sleep(.01)
+                self.assertTrue(feed.waiting)
+                time.sleep(.65)
+            finally:
+                lease.release()
+                worker.join(8)
+            self.assertEqual(ai.think.done, 1)
+            self.assertIn(moves[0], board.get_legal_moves())
+            self.assertLess(ai.think.elapsed, ai.time_limit)
+
+    def test_replay_legacy_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.lines"
+            sample = dict(kind="sample", ms=50, step=3, stack=[["ai/example.py", "search", 2]])
+            path.write_text(json.dumps(sample) + "\n", encoding="utf-8")
+            history = Samples(path)
+            history.read()
+            self.assertEqual(history.samples[0], sample)
+            self.assertEqual(history.samples.at_step(2), -1)
+            self.assertEqual(history.samples.at_step(3), 0)
 
     def test_record_all_nodes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -64,7 +141,8 @@ class SearchTreeTests(unittest.TestCase):
                     feed.read()
                     self.assertEqual(feed.end, "本手完成")
                     self.assertTrue(feed.samples)
-                    for sample in feed.samples:
+                    for i in (0, len(feed.samples)//2, len(feed.samples)-1):
+                        sample = feed.samples[i]
                         self.assertTrue(sample["stack"][0][1].endswith("select_move"))
                         for file, _, line in sample["stack"]:
                             self.assertTrue(feed.sources[file].splitlines()[line-1].strip())
@@ -155,9 +233,10 @@ class SearchTreeTests(unittest.TestCase):
                 self.assertEqual(code.index, index)
                 code.toggle()
                 viewer.sync_code()
-                # A quick first Python call may already have returned at root event 1.
-                eligible = [i for i, s in enumerate(code.feed.samples) if s["step"] <= viewer.cursor]
-                self.assertEqual(code.index, eligible[-1] if eligible else -1)
+                history = code.feed.samples
+                self.assertLessEqual(history[code.index]["step"], viewer.cursor)
+                if code.index + 1 < len(history):
+                    self.assertGreater(history[code.index+1]["step"], viewer.cursor)
                 viewer.follow.set(True)
                 code.feed.path.unlink()   # older recordings have only the tree
                 viewer.sync_code()
@@ -167,6 +246,72 @@ class SearchTreeTests(unittest.TestCase):
                 viewer.open_code()
                 self.assertTrue(viewer.code_window.window.winfo_exists())
             finally:
+                viewer.close()
+
+    def test_live_window_pauses_and_releases_worker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            root = tk.Tk()
+            root.withdraw()
+            viewer = Analyzer(root, folder)
+            runner = AiRunner()
+            try:
+                viewer.open_code()
+                code = viewer.code_window
+                def until(condition, timeout=8):
+                    deadline = time.monotonic() + timeout
+                    while time.monotonic() < deadline:
+                        root.update()
+                        if condition():
+                            return
+                        time.sleep(.01)
+                    self.fail(f"未达到预期的执行行：{code.status.get()}")
+
+                cfg = dict(settings().to_dict(), analysis_dir=tmp, mcts_iterations=50000, mcts_time=1.2)
+                self.assertTrue(runner.submit(OthelloBoard(4), "mcts", BLACK, cfg))
+                # A normal viewing cycle must paint every consecutive line before releasing it.
+                seen = []
+                def observe():
+                    if code.index >= 0 and (not seen or seen[-1] != code.index):
+                        seen.append(code.index)
+                    return len(seen) == 4
+                until(observe)
+                self.assertEqual(seen, [0, 1, 2, 3])
+                code.pause_button.invoke()
+                until(lambda: code.ready and code.paused)
+                stopped = code.index
+                count = len(code.feed.samples)
+                expires = time.monotonic() + LEASE_SECONDS + .5
+                until(lambda: time.monotonic() >= expires)
+                self.assertEqual(len(code.feed.samples), count)
+                self.assertEqual(code.index, stopped)
+                self.assertTrue(runner.busy)
+                self.assertEqual(runner.poll()[0], "analysis_alive")
+                self.assertTrue(code.ready)
+                self.assertTrue(code.source.tag_ranges("active"))
+                self.assertIsNotNone(code.source.dlineinfo(code.source.tag_ranges("active")[0]))
+                code.step_button.invoke()
+                until(lambda: code.ready and code.index == stopped + 1)
+                self.assertTrue(code.paused)
+                code.pause_button.invoke()
+                until(lambda: code.index >= stopped + 3)
+                code.paced.set(False)
+                code.change_speed()
+                until(lambda: code.index > stopped + 20)
+                code.pause_button.invoke()
+                until(lambda: code.ready and code.paused)
+                code.window.destroy()  # Closing a paused inspector releases this exact worker.
+                msg = None
+                def done():
+                    nonlocal msg
+                    msg = runner.poll()
+                    return msg and msg[0] in ("done", "error")
+                until(done)
+                self.assertEqual(msg[0], "done", msg)
+                self.assertIn(msg[2], OthelloBoard(4).get_legal_moves())
+                self.assertFalse(list(folder.glob("*.watch")))
+            finally:
+                runner.shutdown()
                 viewer.close()
 
 

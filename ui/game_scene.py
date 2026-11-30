@@ -286,7 +286,12 @@ class GameScene:
             self._ai_submit_at = time.monotonic()
         elif self._ai_submit_at <= 0.0:
             self._ai_submit_at = time.monotonic()
-        elif self._watchdog_timeout():
+        msg = runner.poll()
+        if msg and msg[1] == runner.gen and self._analysis_dir and msg[0] in ("analysis_alive", "progress"):
+            # A debugger wait can legitimately outlast the entire move budget.
+            self._ai_submit_at = time.monotonic()
+        terminal = msg and msg[1] == runner.gen and msg[0] in ("done", "error")
+        if not terminal and self._watchdog_timeout():
             # worker 卡住但进程仍活着时原有回退条件不成立，必须主动兜底
             self._ai_retry += 1
             runner.cancel()              # 换干净队列，下一帧重新提交
@@ -298,8 +303,7 @@ class GameScene:
                 self.ctrl.last_event = "AI 响应超时，正在重试"
             return
 
-        msg = runner.poll()
-        if msg is None or msg[1] != runner.gen:
+        if msg is None or msg[1] != runner.gen or msg[0] == "analysis_alive":
             return                      # 无新消息 / 过期世代的结果
 
         think = None
