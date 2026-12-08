@@ -14,6 +14,7 @@ from core import BOARD_CLASSES
 from core.chess.board import decode_sq, piece_name, piece_side
 from utils.paths import resolve_path
 from ui import analyzer_style as colors
+from ui.dpi import enable_dpi_awareness
 from ui.execution_view import ExecutionWindow
 
 
@@ -63,11 +64,11 @@ class Analyzer:
         self.index = tk.StringVar(value="0")
         self.slider = tk.DoubleVar(value=1)
         window.title("ACBP 搜索分析器")
-        window.geometry("1120x780")
-        window.minsize(850, 620)
+        px = colors.pixel_scale(window)
+        colors.fit_window(window, (1120, 780), (850, 620))
         colors.install(window)
         colors.masthead(window, "搜索分析器")
-        main = ttk.Frame(window, padding=(18, 12))
+        main = ttk.Frame(window, padding=(px(18), px(12)))
         main.pack(fill="both", expand=True)
         top = ttk.Frame(main)
         top.pack(fill="x")
@@ -85,14 +86,14 @@ class Analyzer:
         panes = ttk.Panedwindow(main, orient="horizontal")
         panes.pack(fill="both", expand=True)
         left = ttk.Frame(panes)
-        right = ttk.Frame(panes, padding=(12, 0))
+        right = ttk.Frame(panes, padding=(px(12), 0))
         panes.add(left, weight=3)
         panes.add(right, weight=2)
         self.tree = ttk.Treeview(left, columns=("state",), selectmode="browse")
         self.tree.heading("#0", text="搜索节点", anchor="w")
         self.tree.heading("state", text="当前统计", anchor="w")
-        self.tree.column("#0", width=245)
-        self.tree.column("state", width=195)
+        self.tree.column("#0", width=px(245))
+        self.tree.column("state", width=px(195))
         scroll = ttk.Scrollbar(left, command=self.tree.yview)
         scroll.pack(side="right", fill="y")
         self.tree.configure(yscrollcommand=scroll.set)
@@ -105,18 +106,22 @@ class Analyzer:
         self.tree.bind("<<TreeviewSelect>>", lambda _: self.inspect())
         self.tree.bind("<ButtonPress-1>", lambda _: self.follow.set(False))
         self.tree.bind("<KeyPress>", lambda _: self.follow.set(False))
-        ttk.Label(right, text="节点局面", style="Section.TLabel").pack(anchor="w")
-        self.canvas = tk.Canvas(right, width=310, height=290, background="#e7edf8", highlightthickness=0)
-        self.canvas.pack(fill="both", expand=True, pady=6)
+        ttk.Label(right, text="节点局面", style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        self.canvas = tk.Canvas(right, width=px(310), height=px(290), background="#e7edf8", highlightthickness=0)
+        right.columnconfigure(0, weight=1)
+        right.rowconfigure(1, weight=1)
+        self.canvas.grid(row=1, column=0, sticky="nsew", pady=px(6))
         self.canvas.bind("<Configure>", lambda _: self.inspect())
-        ttk.Label(right, textvariable=self.details, wraplength=330, justify="left").pack(anchor="w")
+        details = ttk.Label(right, textvariable=self.details, justify="left")
+        details.grid(row=2, column=0, sticky="ew")
+        details.bind("<Configure>", lambda event: details.configure(wraplength=max(1, event.width)))
         self.log = tk.Text(right, height=3, width=28, wrap="word", state="disabled",
                            bg=colors.WHITE, fg=colors.INK, font=(colors.FONT, 10), relief="flat",
                            highlightthickness=1, highlightbackground=colors.LINE, padx=8, pady=6)
-        ttk.Label(right, text="事件明细", style="Section.TLabel").pack(anchor="w")
-        self.log.pack(fill="x", pady=6)
+        ttk.Label(right, text="事件明细", style="Section.TLabel").grid(row=3, column=0, sticky="w")
+        self.log.grid(row=4, column=0, sticky="ew", pady=px(6))
         bar = ttk.Frame(main)
-        bar.pack(fill="x", pady=(10, 0))
+        bar.pack(side="bottom", fill="x", before=panes, pady=(px(10), 0))
         for title, fn in [("上一步", lambda: self.advance(-1)),
                           ("下一步", lambda: self.advance(1)),
                           ("定位当前事件", self.locate), ("定位落子", self.locate_choice)]:
@@ -479,6 +484,7 @@ class Analyzer:
 
 
 if __name__ == "__main__":
+    enable_dpi_awareness()
     root = tk.Tk()
     Analyzer(root, Path(sys.argv[1]) if len(sys.argv) > 1 else None)
     root.mainloop()
