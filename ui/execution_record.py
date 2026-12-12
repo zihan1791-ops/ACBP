@@ -9,6 +9,7 @@ import zlib
 from ai.execution_trace import LINE
 
 
+# 为逐行记录建立文件位置索引，查看某一行时才解压它所在的数据块。
 class LineHistory:
     def __init__(self, path):
         self.path = path
@@ -50,6 +51,7 @@ class LineHistory:
             return data
         context, line, step, ms = LINE.unpack_from(data, (index-self.starts[block])*LINE.size)
         stack = []
+        # 从当前函数沿父调用向上查，拼出这一时刻的函数栈和每层停留的行号。
         while context:
             frame = self.frames[context]
             stack.append((frame["file"], frame["name"], line))
@@ -78,6 +80,7 @@ class Samples:
         with self.path.open("rb") as stream:
             stream.seek(self.offset)
             for raw in stream:
+                # 搜索进程可能还在写最后一条记录，读到换行符后再把它纳入索引。
                 if not raw.endswith(b"\n"):
                     break
                 item = json.loads(raw)

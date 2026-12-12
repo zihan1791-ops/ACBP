@@ -134,12 +134,14 @@ class GameController:
         if move is None:
             self.last_event = f"{player.describe()} 无合法步可走"
             return None
+        # 异步搜索返回时，核对选中的走法在当前局面是否仍然合法。
         if validate:
             legal = self.board.get_legal_moves()
             if legal and move not in legal:
                 self.last_event = "局面已变化，AI 走子已丢弃"
                 return None
 
+        # 正式落子前保存悔棋快照，落子后再统一更新回合状态和棋谱。
         self._push_snapshot()
         self.board.apply_move(move)
         self._after_move()

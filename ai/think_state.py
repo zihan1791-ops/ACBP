@@ -30,6 +30,7 @@ class ThinkState:
         self.depth: int = 0             # 当前搜索深度
         self.max_depth: int = 0         # 搜索深度上限
         self.elapsed: float = 0.0       # 已耗时（秒）
+        # 新的一手从空的候选结果开始，后续进度更新再填入本手最佳走法和候选排名。
         self.best_move: Optional[Tuple[int, int]] = None   # 当前最佳走法
         self.best_value: float = 0.0    # 当前最佳走法的胜率 / 评估分
         self.top_moves: List[Tuple[Tuple[int, int], int, float]] = []

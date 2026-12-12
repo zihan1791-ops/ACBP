@@ -81,6 +81,7 @@ def _worker(task_q, result_q) -> None:
                 last_emit = now
                 _q.put(("progress", _gen, _snapshot(think)))
 
+            # 工作进程在棋盘副本上完成搜索，把选定的走法和最后一份思考状态传回主进程。
             move = ai.select_move(board, on_progress=on_progress)
             result_q.put(("done", gen, move, _snapshot(ai.think)))
         except Exception as exc:             # 单个任务失败不应拖垮 worker

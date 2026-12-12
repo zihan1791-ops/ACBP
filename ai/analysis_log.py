@@ -17,6 +17,7 @@ def dumps(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+# 每手搜索单独记录到 SQLite，分析器靠节点编号和事件序号还原树的变化。
 class Recording:
     def __init__(self, folder, ai, board):
         folder = Path(folder)
@@ -27,6 +28,7 @@ class Recording:
         self.path = folder / f"{stamp}_{game}_{board.move_count+1:03}_{side}_{ai.name}_{uuid4().hex[:6]}.sqlite"
         self.db = sqlite3.connect(self.path)
         self.enabled = True
+        # 使用 WAL，让分析窗口能在搜索写入新事件的同时读取已提交的记录。
         self.db.execute("pragma journal_mode=WAL")
         self.db.execute("pragma synchronous=NORMAL")
         self.db.executescript("""
@@ -37,6 +39,7 @@ class Recording:
             create index by_parent on nodes(parent,id);
             create table stats(node integer, step integer, data text, primary key(node,step));
         """)
+        # 保存搜索开始时的棋盘和行棋方，之后沿节点上的走法即可重建分支局面。
         info = dict(game=game, algo=ai.name, player=ai.player, cells=board.board,
                     size=board.size, ply=board.move_count, pid=os.getpid())
         for key in ("ko_point", "black_captured", "white_captured", "_last_own_move", "_repeat_streak"):
@@ -71,6 +74,7 @@ class Recording:
         self.write("insert into events values (?,?,?,?)", (self.step, node, kind, dumps(data or {})))
 
     def add(self, parent, move, label, **state):
+        # 节点的创建事件序号同时充当节点编号，因此回放时可以判断它何时出现。
         node = self.step + 1
         self.event(node, label)
         self.write("insert into nodes values (?,?,?,?)", (node, parent, dumps(move), label))
@@ -84,6 +88,7 @@ class Recording:
     def simulation(self, leaf, outcome, moves):
         self.iteration += 1
         self.event(leaf.record_id, "模拟回传", dict(iteration=self.iteration, outcome=outcome, rollout=moves))
+        # 给回传路径上的每个节点保存此刻的访问数和累计收益，供时间轴回看。
         while leaf is not None:
             self.stat(leaf.record_id, dict(visits=leaf.visits, wins=leaf.wins))
             leaf = leaf.parent

@@ -35,6 +35,7 @@ DIRECTIONS_4: Tuple[Tuple[int, int], ...] = (
 
 def iter_bits(mask: int) -> Iterator[int]:
     """按低位到高位逐个产出置位的位索引；比反复扫二维列表快。"""
+    # 取出最右边的一个置位，得到一个格子编号，再清掉它去找下一个格子。
     while mask:
         low = mask & -mask
         yield low.bit_length() - 1
@@ -57,6 +58,7 @@ class BitboardGeometry:
     _CACHE: Dict[Tuple[int, int], "BitboardGeometry"] = {}
 
     def __new__(cls, rows: int, cols: int) -> "BitboardGeometry":
+        # 同样尺寸的棋盘共用一套邻格与射线表，搜索复制局面时也能复用。
         key = (rows, cols)
         obj = cls._CACHE.get(key)
         if obj is None:
@@ -92,6 +94,7 @@ class BitboardGeometry:
                 if 0 <= nr < rows and 0 <= nc < cols:
                     n |= 1 << (nr * cols + nc)
             neighbors.append(n)
+            # 从当前格沿八个方向走到边界，把途经格子按距离存下，供直线查找使用。
             for dr, dc in DIRECTIONS_8:
                 seq: List[int] = []
                 nr, nc = r + dr, c + dc
@@ -130,6 +133,7 @@ class BitboardGeometry:
         把整个位集合沿 (dr, dc) 平移一格；左/右移位会先屏蔽边界列，
         避免第 0 列与最后一列互相「绕回」到相邻行。
         """
+        # 水平移动前屏蔽边列，防止一行末端的棋子移位后绕到相邻行。
         if dc < 0:
             mask = (mask & self.not_left_col) >> (-dc)
         elif dc > 0:
@@ -160,6 +164,7 @@ class BitboardGeometry:
         气位集合由调用方与 empty 位板相交得到。
         """
         group = 1 << start
+        # 从起点沿上下左右扩张，每轮只留下同色棋子，直到收齐整块棋。
         while True:
             grown = (group | self.expand4(group)) & color_mask
             if grown == group:
@@ -186,6 +191,7 @@ def build_masks(board_rows, rows: int, cols: int,
     geo = BitboardGeometry(rows, cols)
     masks = {v: 0 for v in values}
     bit = 1
+    # 按棋盘行序给每格分配一位，把相同取值的格子收进同一个整数掩码。
     for row in board_rows:
         for cell in row:
             target = masks.get(cell)

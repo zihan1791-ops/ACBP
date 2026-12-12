@@ -47,6 +47,7 @@ def candidate_moves(board) -> List[Tuple[int, int]]:
     - 五子棋：只返回已有棋子 2 格邻域内的空位；棋盘为空时返回中心附近点位；
     - 围棋（规则代码保留）：同样采用邻域裁剪。
     """
+    # 先向棋盘询问符合本棋种规则的走法，再决定哪些值得交给搜索。
     legal = board.get_legal_moves()
     if not legal:
         return []
@@ -119,6 +120,7 @@ def gomoku_attack_points(board, player: int) -> List[Tuple[int, int]]:
         for c in range(board.size):
             if board.board[r][c] != EMPTY:
                 continue
+            # 用活四的分值门槛筛进攻点，供强制预检判断哪些位置能形成强威胁。
             if _gomoku_point_score(board, r, c, player) >= 12000:
                 points.append((r, c))
     return points
@@ -214,6 +216,7 @@ def gomoku_forced_move(board, player):
         return None
     opponent = board.opponent(player)
 
+    # 按紧迫程度检查战术：己方能立即成五就取胜，否则先堵住对手下一手的成五点。
     my_wins = gomoku_winning_moves(board, player)
     if my_wins:
         return my_wins[0], "发现制胜点，直接成五"
@@ -243,6 +246,7 @@ def _gomoku_point_score(board, r: int, c: int, player: int) -> int:
 
     只做临时落子 + 恢复，不改变棋盘最终状态。
     """
+    # 在空点暂放一子，比较经过它的四个方向，取最强棋型后恢复空点。
     board.board[r][c] = player
     best = 0
     for dr, dc in _GOMOKU_DIRS:
@@ -294,6 +298,7 @@ def move_heuristic_score(board, move: Tuple[int, int], player: int) -> float:
             return float(_OTHELLO_WEIGHTS[r][c])
         return 0.0
 
+    # 同一空点分别让双方试下；既能进攻又能挡住对手的点，在候选排序中得分更高。
     if kind == "GomokuBoard":
         opponent = board.opponent(player)
         attack = _gomoku_point_score(board, r, c, player)

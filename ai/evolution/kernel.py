@@ -80,6 +80,7 @@ def decode(board, vector, player, horizon):
         if not cands:
             break
 
+        # 把向量的这一项换算成当前候选列表的下标，同一个数值在不同局面可选中不同走法。
         v = vector[j] if j < len(vector) else 0.5
         idx = int(v * len(cands))
         idx = max(0, min(len(cands) - 1, idx))
@@ -91,6 +92,7 @@ def decode(board, vector, player, horizon):
         steps += 1
         if state.game_over:
             break
+        # 己方试走一步后，用启发式规则替对手应手，再解码下一项。
         _heuristic_reply(state)
 
     return first, state, steps
@@ -102,6 +104,7 @@ def fitness(board, vector, player, horizon):
     if first is None:
         return VERY_BAD, None
 
+    # 胜局越快得分越高，败局坚持越久扣分越少。
     if state.game_over and state.winner:
         if state.winner == player:
             return WIN_SCORE - steps, first
@@ -146,6 +149,7 @@ def prior_vectors(board, player, horizon, rng, count):
         if len(vectors) >= count or m not in index or m in seen:
             continue
         seen.add(m)
+        # 把优先走法编码到首项对应区间的中点，其余项随机生成，保留后续变化。
         v = [(index[m] + 0.5) / len(cands)]
         v += [rng.random() for _ in range(horizon - 1)]
         vectors.append(v)

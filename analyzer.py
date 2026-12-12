@@ -29,6 +29,7 @@ def open_record(path):
 
 
 def position(info, moves):
+    # 先恢复本手搜索开始时的局面，包括会影响合法性的劫点和象棋重复走法记录。
     board = BOARD_CLASSES[info["game"]](info["size"])
     board.board = [row[:] for row in info["cells"]]
     board.current_player = info["player"]
@@ -40,6 +41,7 @@ def position(info, moves):
         board._last_own_move = {int(k): tuple(v) if v else None
                                 for k, v in info["_last_own_move"].items()}
         board._repeat_streak = {int(k): v for k, v in info["_repeat_streak"].items()}
+    # 从根局面依次走出分支路径，得到选中节点对应的棋盘。
     for move in moves:
         if not board.apply_move(tuple(move)):
             raise ValueError(f"无法还原走法 {move}")
@@ -301,6 +303,7 @@ class Analyzer:
         if self.unit.current() == 0:
             self.seek(self.cursor + delta)
         else:
+            # 按迭代或剪枝浏览时，时间轴直接跳到前一个或后一个同类事件。
             kind = ("模拟回传", "剪枝跳过")[self.unit.current()-1]
             query = ("select min(step) from events where step>? and kind=?" if delta > 0 else
                      "select max(step) from events where step<? and kind=?")
@@ -330,6 +333,7 @@ class Analyzer:
         self.write_log(self.describe(data))
         self.fill("")
         if self.follow.get():
+            # 沿父节点找到本次搜索的活动分支，在树窗口中展开到当前节点。
             chain = self.ancestors(self.event_node)
             active = {str(n) for n, _, _ in chain[:-1]}
             for old in self.auto_opened - active:
@@ -378,6 +382,7 @@ class Analyzer:
         return self.describe(json.loads(row[0])) if row else ""
 
     def fill(self, parent):
+        # 只列出时间轴游标之前已创建的子节点，回看早期局面时隐藏后来才有的分支。
         rows = self.db.execute("select id,move,label from nodes where parent=? and id<=? order by id",
                                (int(parent or 0), self.cursor)).fetchall()
         ids = {str(row[0]) for row in rows}
@@ -399,6 +404,7 @@ class Analyzer:
                 self.fill(iid)
             else:
                 dummy = "stub"+iid
+                # 折叠分支先检查是否有子节点，有则保留展开入口，打开时再加载详情。
                 has_child = self.db.execute("select 1 from nodes where parent=? and id<=? limit 1",
                                             (node, self.cursor)).fetchone()
                 if has_child and not self.tree.get_children(iid):

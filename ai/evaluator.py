@@ -34,6 +34,7 @@ def _chess_score(board, player: int) -> float:
     """中国象棋：子力差 + 中心控制（轻量版，避免每次生成全合法步）。"""
     opponent = board.opponent(player)
     material = board.piece_values(player) - board.piece_values(opponent)
+    # 在子力差的基础上计算占中优势，越靠近中路的己方棋子加分越多。
     center = 0
     for r in range(board.rows):
         for c in range(board.cols):
@@ -47,6 +48,7 @@ def _chess_score(board, player: int) -> float:
 
 def evaluate(board, player: int) -> float:
     """根据棋盘类型自动选择评估器，返回 player 视角的局面分值。"""
+    # 以传入的玩家为评分视角，按棋种选用对应的局面评估方法。
     class_name = type(board).__name__
     if class_name == "GomokuBoard":
         return _gomoku_score(board, player)
@@ -141,6 +143,7 @@ def _gomoku_score(board, player: int) -> float:
     player_score = 0
     opponent_score = 0
 
+    # 分别累计双方在横、竖和两条斜线上的棋型分，供随后计算攻守差值。
     for r in range(board.size):
         for c in range(board.size):
             piece = board.board[r][c]
@@ -197,6 +200,7 @@ def _othello_score(board, player: int) -> float:
     else:
         piece_term = piece_diff * 3.0      # 残局：子多获胜
 
+    # 合并位置优势、双方可走步数之差，以及随对局阶段调整的子数分。
     return ((player_weight - opponent_weight) * 10.0
             + (player_mobility - opponent_mobility) * 5.0
             + piece_term)
@@ -207,6 +211,7 @@ def _othello_score(board, player: int) -> float:
 def _go_liberties(board, player: int) -> int:
     """粗略统计 player 全部棋子的气数（相邻空位计数，不做连通块去重）。"""
     liberties = 0
+    # 按每颗己方棋子的相邻空点累计气，同一个空点可能被多颗棋子计入。
     for r in range(board.size):
         for c in range(board.size):
             if board.board[r][c] != player:

@@ -26,6 +26,7 @@ def parse_solve_output(stdout: str):
     for line in stdout.splitlines():
         if "|" not in line or line.lstrip().startswith("#"):
             continue
+        # 从结果行右半段取第一个棋格坐标，作为引擎建议的首步。
         rhs = line.split("|", 1)[1]
         m = MOVE_RE.search(rhs)
         if m is None:
@@ -44,6 +45,7 @@ def solve(board, depth: int, timeout: float):
     fd, path = tempfile.mkstemp(prefix="acbp_", suffix=".obf",
                                 dir=str(directory))
     try:
+        # 将当前局面写成引擎能读取的临时棋题，再指定搜索深度和限时求解。
         with os.fdopen(fd, "w", encoding="ascii") as handle:
             handle.write(board_to_obf(board) + "\n")
         cmd = [str(exe_path()), "-solve", path, "-l", str(depth),

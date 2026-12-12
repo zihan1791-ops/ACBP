@@ -50,6 +50,7 @@ class OthelloBoard(BaseBoard):
         链尾之后若为空格，就是该方向上的合法落点。返回全部合法落点位集合。
         """
         result = 0
+        # 从己方棋子向八个方向找相邻敌子，再沿同一方向延长敌子链。
         for dr, dc in DIRECTIONS_8:
             x = geo.shift(mine, dr, dc) & opp
             if not x:
@@ -59,6 +60,7 @@ class OthelloBoard(BaseBoard):
                 if nxt == x:
                     break
                 x = nxt
+            # 敌子链再往前一格若是空位，在那里落子就能夹住这串敌子。
             result |= geo.shift(x, dr, dc) & empty
         return result
 
@@ -130,6 +132,7 @@ class OthelloBoard(BaseBoard):
             return False
         if self.board[row][col] != EMPTY:
             return False
+        # 空格本身还不足以下子，至少有一个方向能翻子才接受这一步。
         flips = self._flip_cells(row, col, self.current_player)
         if not flips:
             return False
@@ -143,6 +146,7 @@ class OthelloBoard(BaseBoard):
     def _check_game_end(self) -> None:
         """双方均无合法步，或棋盘已满时结束对局并按子数判定胜负。"""
         other = self.opponent(self.current_player)
+        # 双方都无步可走或棋盘已满时，按黑白双方的棋子数判胜负。
         no_moves = not self.has_legal_moves() and not self.has_legal_moves(other)
         board_full = self.move_count >= self.size * self.size
 

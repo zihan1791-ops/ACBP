@@ -260,6 +260,7 @@ class ChessBoard(BaseBoard):
         if rc != dc:
             return False
         step = 1 if dr > rr else -1
+        # 从一方将帅沿同一列寻找第一个棋子，若直接遇到对方将帅，两将就已照面。
         for i in bb.geo.ray(ri, step, 0):
             if (bb.occ >> i) & 1:
                 return i == di
@@ -279,6 +280,7 @@ class ChessBoard(BaseBoard):
                 bit = 1 << i
                 occupied = bool(occ & bit)
                 if cannon:
+                    # 炮遇到第一颗棋子后有了炮架，此后只检查下一颗挡路的棋子能否吃掉。
                     if not jumped:
                         if not occupied:
                             result.append(i)
@@ -329,6 +331,7 @@ class ChessBoard(BaseBoard):
                     continue
                 if not self._own_half(r, side):
                     continue
+                # 相走两步斜线，先检查斜线中点的象眼是否被占住。
                 er, ec = row + dr // 2, col + dc // 2
                 if not (0 <= er < ROWS and 0 <= ec < COLS):
                     continue
@@ -339,6 +342,7 @@ class ChessBoard(BaseBoard):
                 r, c = row + dr, col + dc
                 if not (0 <= r < ROWS and 0 <= c < COLS):
                     continue
+                # 找出马起跳时先经过的直邻格，马腿被堵就排除这一落点。
                 lr = row + (dr // 2 if abs(dr) == 2 else 0)
                 lc = col + (dc // 2 if abs(dc) == 2 else 0)
                 if not (0 <= lr < ROWS and 0 <= lc < COLS):
@@ -496,6 +500,7 @@ class ChessBoard(BaseBoard):
             return False
         if dst not in self._pseudo_targets(fr, fc, self.board[fr][fc], bb):
             return False
+        # 临时走出候选步，排除让己方受将或两将照面的走法，随后撤回试走。
         restore = self._try_move_bb(src, dst, bb)
         try:
             ok = not self._in_check(side, bb) and not self._facing_kings(bb)
@@ -521,6 +526,7 @@ class ChessBoard(BaseBoard):
             return list(cached)
         bb = self._bitboards()
         side = self.current_player
+        # 按棋子的走法生成候选，再过滤将帅安全和连续重复走法两项限制。
         moves = [(src, dst) for src, dst in self._pseudo_moves(side, bb)
                  if self._is_legal_move(src, dst, side, bb)
                  and not self._repeat_blocked((src, dst), side)]
@@ -541,6 +547,7 @@ class ChessBoard(BaseBoard):
             return bool(cached)
         bb = self._bitboards()
         side = self.current_player
+        # 判定是否还有棋可走时，找到第一步合法走法即可结束检查。
         for src, dst in self._pseudo_moves(side, bb):
             if (self._is_legal_move(src, dst, side, bb)
                     and not self._repeat_blocked((src, dst), side)):

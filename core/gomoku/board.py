@@ -54,6 +54,7 @@ class GomokuBoard(BaseBoard):
             return False
         if self.board[row][col] != EMPTY:
             return False
+        # 落子并记入棋谱，先判这一手是否结束对局，再决定是否轮到对方。
         self.board[row][col] = self.current_player
         self.last_move = (row, col)
         self.move_count += 1
@@ -72,6 +73,7 @@ class GomokuBoard(BaseBoard):
         row, col = self.last_move  # type: ignore[misc]
         player = self.board[row][col]
 
+        # 新形成的五连一定经过刚落下的棋子，从这一点检查四个方向即可。
         if self._count_line(row, col, player) >= 5:
             self.game_over = True
             self.winner = player
@@ -96,6 +98,7 @@ class GomokuBoard(BaseBoard):
         每个方向向正、反两个方向延伸计数后相加，再计入当前棋子本身。
         """
         best = 1  # 当前棋子自己占 1 枚
+        # 每个方向都从落点向两头数，把两侧的同色棋子合成一条连续线。
         for dr, dc in self._DIRECTIONS:
             count = 1  # 当前棋子
             # 正方向延伸

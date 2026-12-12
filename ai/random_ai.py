@@ -27,6 +27,7 @@ class RandomAI(BaseAI):
 
         self._begin_think()
         self.think.phase = "随机选步"
+        # 从所有合法走法中等概率抽取一步，作为其他搜索算法的对照。
         move = random.choice(legal)
         self.think.best_move = move
         self.think.note = "随机基线"

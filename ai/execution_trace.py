@@ -30,6 +30,7 @@ def source_path(filename):
         relative = path.resolve().relative_to(PROJECT_ROOT)
     except (ValueError, OSError):
         return None
+    # 只跟随项目里的搜索、规则和工具代码，跳过记录器自身的调用。
     if relative.parts[0] in {"ai", "core", "utils"} and relative.suffix == ".py":
         if relative.as_posix() not in {"ai/execution_trace.py", "ai/analysis_log.py"}:
             return relative.as_posix()
@@ -93,6 +94,7 @@ class ExecutionTrace:
                 return None
             parent, caller_line = self.frames[id(caller)], caller.f_lineno
         try:
+            # 每个源文件首次出现时保存当时的文本，回放时行号始终对应这份源码。
             if path not in self.files:
                 self.write(dict(kind="source", file=path, text=(Path(PROJECT_ROOT) / path).read_text(encoding="utf-8-sig")))
                 self.files.add(path)
@@ -116,6 +118,7 @@ class ExecutionTrace:
             try:
                 now = time.perf_counter()
                 self.count += 1
+                # 把执行行和当时的树事件序号记在一起，便于从搜索树定位到代码。
                 self.batch.extend(LINE.pack(self.frames[id(frame)], frame.f_lineno,
                                             self.record.step if self.record else 0,
                                             int((now - self.started) * 1000)))
@@ -180,6 +183,7 @@ class ExecutionTrace:
             self.flush()
             self.write(dict(kind="wait", viewer=self.viewer.name, at=self.count))
             self.out.flush()
+            # 放行指令必须同时匹配本手记录和当前行事件序号，单步才只走一次。
             expected = f"{self.path.name}\n{self.count}"
             next_alive = started + 1
             while True:
@@ -197,6 +201,7 @@ class ExecutionTrace:
                     next_alive = now + 1
                 time.sleep(.012)
         finally:
+            # 把等待源码窗口的时间单独累计，计算搜索用时的时候扣除。
             self.wait_time += time.perf_counter() - started
 
     def finish(self, status):

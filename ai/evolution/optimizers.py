@@ -48,6 +48,7 @@ class ImprovedGeneticAI(EvolutionaryAI):
         new_pop = [list(pop[i]) for i in order[:keep]]
 
         while len(new_pop) < n:
+            # 从小组竞赛中选两个亲本，子代逐项继承其中一方的走法编码，再随机变异。
             p1 = self._tournament(pop, scores)
             p2 = self._tournament(pop, scores)
             child = [p1[d] if self.rng.random() < 0.5 else p2[d]
@@ -82,6 +83,7 @@ class DifferentialEvolutionAI(EvolutionaryAI):
                 new_pop.append(list(pop[i]))
                 new_scores.append(scores[i])
                 continue
+            # 为当前个体挑三个不同的参考个体，用其中两者的差值生成试验向量。
             others = [j for j in range(n) if j != i]
             a, b, c = self.rng.sample(others, 3)
             jrand = self.rng.randrange(self.horizon)
@@ -91,6 +93,7 @@ class DifferentialEvolutionAI(EvolutionaryAI):
                     trial.append((pop[a][d] + self.F * (pop[b][d] - pop[c][d])) % 1.0)
                 else:
                     trial.append(pop[i][d])
+            # 试验向量至少和原个体一样好时才替换它，否则保留原来的走法序列。
             fs = self._assess(board, trial)
             if fs >= scores[i]:
                 new_pop.append(trial)
@@ -126,6 +129,7 @@ class ParticleSwarmAI(EvolutionaryAI):
             nv, nx = [], []
             for d in range(self.horizon):
                 r1, r2 = self.rng.random(), self.rng.random()
+                # 粒子的速度由惯性、靠近自身最佳位置和靠近群体最佳位置三部分组成。
                 v = (w * vel[d]
                      + 1.6 * r1 * (self._pbest[i][d] - pos[d])
                      + 1.6 * r2 * (gbest[d] - pos[d]))
@@ -187,6 +191,7 @@ class ArtificialBeeColonyAI(EvolutionaryAI):
             for _ in range(n):
                 if self.timer.timeout:
                     break
+                # 累加各食物源的权重，选中覆盖本次随机数的食物源，再尝试改进它。
                 r = self.rng.random() * total
                 acc, pick = 0.0, 0
                 for i, w in enumerate(weights):

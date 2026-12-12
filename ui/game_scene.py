@@ -278,6 +278,7 @@ class GameScene:
             task_config = self.ctrl.config.to_dict()
             if self._analysis_dir:
                 task_config["analysis_dir"] = self._analysis_dir
+            # 将当前局面的副本交给后台搜索，主窗口可以继续处理输入和重绘。
             if not runner.submit(self.ctrl.board.copy(), ai.name,
                                  player.player_id,
                                  task_config):
@@ -287,6 +288,7 @@ class GameScene:
         elif self._ai_submit_at <= 0.0:
             self._ai_submit_at = time.monotonic()
         msg = runner.poll()
+        # 逐行暂停时，后台仍会报告自己在运行，主窗口据此延后超时检查。
         if msg and msg[1] == runner.gen and self._analysis_dir and msg[0] in ("analysis_alive", "progress"):
             # A debugger wait can legitimately outlast the entire move budget.
             self._ai_submit_at = time.monotonic()

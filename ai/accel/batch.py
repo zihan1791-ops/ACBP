@@ -94,6 +94,7 @@ def batch_scores(boards, player, prefer_gpu: bool = True) -> Optional[List[float
     if not same:
         return None
 
+    # 把同棋种、同尺寸的局面叠成一批，用同一张位置权重表给整批候选评分。
     data = np.stack([_encode(np, b, player, rows, cols) for b in boards])
     w = _weights(np, kind, rows, cols)
 
@@ -112,6 +113,7 @@ def batch_scores(boards, player, prefer_gpu: bool = True) -> Optional[List[float
         except Exception:
             pass  # CUDA 异常一律回退 numpy，不影响对局
 
+    # 在 CPU 上合并位置分和相邻格乘积，与上面的 GPU 路径使用相同的计算式。
     score = (data * w).sum(axis=(1, 2))
     line = np.zeros(len(boards), dtype=np.float32)
     for dr, dc in _DIRS:

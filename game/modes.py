@@ -153,6 +153,7 @@ def resume_game_from_record(record: dict, config,
     size = record.get("board_size") or GAME_DEFAULTS[game_kind]["board_size"]
     board = BOARD_CLASSES[game_kind](size)
 
+    # 续局时从初始棋盘重走棋谱到所选手数，让棋种规则一并恢复行棋方和局面状态。
     moves = record.get("moves", [])
     count = len(moves) if step is None else max(0, min(step, len(moves)))
     for mv in moves[:count]:

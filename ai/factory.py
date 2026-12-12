@@ -51,4 +51,5 @@ def create_ai(algo_name: Optional[str], player: int, config) -> Optional[BaseAI]
         log_warn(f"未知 AI 算法 {algo_name}，已退回随机策略")
         algo_name = "random"
 
+    # 按菜单或配置中的算法名创建实例，传入执棋方和本次对局的搜索参数。
     return _REGISTRY[algo_name](player, config)

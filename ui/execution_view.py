@@ -31,6 +31,7 @@ class ViewerLease:
             self.path.touch()
             self.renew_at = time.monotonic() + .5
 
+    # 将本手、本次行事件的放行指令写给搜索进程。
     def allow(self, hand, at):
         if self.path and self.granted != (hand, at):
             tmp = self.path.with_suffix(".tmp")
@@ -144,6 +145,7 @@ class ExecutionWindow:
         self.update_view()
 
     def step_line(self):
+        # 单步只放行当前已确认的停点，到下一个行事件时再次等待。
         if self.paused and self.ready:
             self.frozen = False
             self.hold.configure(text="固定画面")
@@ -246,10 +248,12 @@ class ExecutionWindow:
             if self.paused and feed.end:
                 self.paused = False
                 self.pause_button.configure(text="暂停搜索", state="disabled")
+            # 核对搜索进程正在等的行与窗口读到的行，防止旧的放行指令误触发。
             stop = (path.name, feed.waiting)
             if (live and self.lease.path and feed.viewer == self.lease.name
                     and feed.waiting == len(feed.samples) and stop != self.lease.granted):
                 self.ready = stop
+            # 实时跟随取最新行，回看树事件则找该事件发生时已记录的最后一行。
             index = (len(feed.samples)-1 if step is None else feed.samples.at_step(step))
             if self.frozen and self.index >= 0:
                 index = self.index
@@ -305,6 +309,7 @@ class ExecutionWindow:
         if key != self.file_key:
             self.file_key = key
             self.load_source(self.feed.sources[name])
+        # 把高亮移到所选函数的当前行，并将这行滚入可见区域。
         self.source.tag_remove("active", "1.0", "end")
         self.source.tag_add("active", f"{line}.0", f"{line+1}.0")
         self.source.see(f"{max(1,line-4)}.0")

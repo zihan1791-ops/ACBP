@@ -176,11 +176,13 @@ class BaseBoard(ABC):
         self.move_count = count
         self.game_over = over
         self.winner = winner
+        # 将试走时追加的棋谱截掉，使回溯后的棋谱与恢复的棋盘一致。
         if len(self.history) > hist_len:
             del self.history[hist_len:]
 
     def push(self, move) -> bool:
         """原地落子并压栈；返回 False 表示落子失败且状态未改变。"""
+        # 先保存父局面。试走成功才把快照压栈，供搜索返回这一层时恢复。
         snap = self._snapshot()
         if not self._apply_unchecked(move):
             return False
@@ -191,6 +193,7 @@ class BaseBoard(ABC):
         """撤销最近一次 push，完整还原棋盘与对局状态。"""
         if not self._undo_stack:
             return False
+        # 取出最近一次成功试走前的快照，让下一条分支从同一个局面出发。
         self._restore(self._undo_stack.pop())
         return True
 

@@ -20,6 +20,7 @@ def board_to_obf(board) -> str:
                 cells.append("O")
             else:
                 cells.append("-")
+    # 在逐格编码的棋盘后附上行棋方，供引擎判断轮到哪种颜色走。
     turn = "X" if board.current_player == BLACK else "O"
     return "".join(cells) + " " + turn + ";"
 

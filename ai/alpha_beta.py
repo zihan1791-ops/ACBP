@@ -89,10 +89,12 @@ class AlphaBetaAI(BaseAI):
         self._timer = timer
         self._next_update = 0.0
 
+        # 每轮从同一个根局面重新搜索，把可向前推演的深度增加一层。
         for depth in range(1, self.max_depth + 1):
             if timer.timeout:
                 break  # 时间用完，停止加深，使用已有结论
 
+            # 新深度从完整评分区间开始；根节点每找到更好的走法，就提高下界 α。
             alpha, beta = -math.inf, math.inf
             layer_best_move, layer_best_score = ordered[0], -math.inf
 
@@ -101,6 +103,7 @@ class AlphaBetaAI(BaseAI):
             self.think.depth = depth
             self.think.phase = f"迭代加深 · 第 {depth} 层"
             completed = 0
+            # 在根局面的副本上试走一个候选，把剩余深度交给递归搜索。
             for move in ordered:
                 child = board.copy()
                 child.apply_move(move)
@@ -162,6 +165,7 @@ class AlphaBetaAI(BaseAI):
         递归极大极小搜索。返回值始终以 self.player（本 AI 一方）视角表示。
         """
         self._nodes += 1
+        # 根据局面中实际轮到的一方决定取最大值还是最小值，兼容黑白棋跳过回合的情况。
         maximizing = board.current_player == self.player
         node = None
         if self.record:
@@ -176,6 +180,7 @@ class AlphaBetaAI(BaseAI):
         # 终局：直接返回极端分值
         legal = candidate_moves(board) if depth and not board.game_over else []
         if not legal:
+            # 已分胜负时按终局结果打分；推演到深度上限时，用棋型等特征估计局面优劣。
             score = self._terminal_score(board) if board.game_over else evaluate(board, self.player)
             if node is not None:
                 self.record.returned(node, score, alpha, beta, "=")
@@ -195,6 +200,7 @@ class AlphaBetaAI(BaseAI):
                 score = self._search(board, depth - 1, alpha, beta, child_move, node)
             finally:
                 board.pop()
+            # 收回子分支的评分后，本方保留最高分并抬高 α，对手保留最低分并压低 β。
             if maximizing:
                 best = max(best, score)
                 alpha = max(alpha, best)
@@ -203,12 +209,14 @@ class AlphaBetaAI(BaseAI):
                 beta = min(beta, best)
             if node is not None:
                 self.record.stat(node, dict(alpha=alpha, beta=beta))
+            # 当 β ≤ α，余下走法已无法改善祖先的选择，跳过本节点剩余的分支。
             if beta <= alpha:
                 if self.record:
                     for skipped in ordered[index + 1:]:
                         self.record.add(node, skipped, "剪枝跳过", alpha=alpha, beta=beta)
                 break
         if node is not None:
+            # 用进入节点时的窗口判断返回值是上界、下界还是确切评分，供分析器标注。
             bound = "≤" if best <= initial_alpha else "≥" if best >= initial_beta else "="
             self.record.returned(node, best, alpha, beta, bound)
         return best

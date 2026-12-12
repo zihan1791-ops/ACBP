@@ -43,6 +43,7 @@ class EdaxAI(BaseAI):
         t0 = time.perf_counter()
         result = solve(board, level(), time_limit()) if available else None
         score = 0.0
+        # 核对引擎给出的首步是否在本局面的合法列表中，再决定采用它还是启用后备排序。
         if result is not None and result[0] in legal:
             move, score = result[0], float(result[1])
             note = "Edax 求解完成"

@@ -57,6 +57,7 @@ class GoBoard(BaseBoard):
             if self.ko_point is not None else 0
         moves: List[Tuple[int, int]] = []
         # 只遍历空位所在的位，不再逐格判断是否为空格
+        # 排除禁止立即回提的劫点，再逐个试算余下空位能否落子。
         for idx in iter_bits(empty & ~ko_bit):
             row, col = divmod(idx, self.size)
             if self._placement_is_legal(row, col, player,
@@ -87,6 +88,7 @@ class GoBoard(BaseBoard):
 
         captured = 0
         seen = 0
+        # 只检查紧邻落点的敌方棋块；落子后失去最后一口气的整块棋都要提走。
         for ni in iter_bits(geo.neighbor_mask[idx] & opp_mask):
             if (seen >> ni) & 1:
                 continue
@@ -95,6 +97,7 @@ class GoBoard(BaseBoard):
             if not (libs & empty_after):
                 captured |= group
 
+        # 先扣除被提走的敌子，再检查己方新棋块有没有气，避免把提子误判为自杀。
         occ_final = occ_after & ~captured
         empty_final = geo.full ^ occ_final
         _, my_libs = geo.group(my_mask, idx)
@@ -112,6 +115,7 @@ class GoBoard(BaseBoard):
         else:
             self.white_captured += len(captured)
 
+        # 这里用简化的劫规则：若刚好提掉一子，就把该位置设为下一手的禁入点。
         if len(captured) == 1:
             self.ko_point = captured[0]
         else:

@@ -52,4 +52,5 @@ class MoveTimer:
 
     def elapsed(self) -> float:
         """返回自 start() 起经过的秒数。"""
+        # 以本手搜索的时钟计算耗时，逐行展示时等待窗口放行的时间会被扣除。
         return move_clock.get()() - self._start

@@ -66,6 +66,7 @@ class EvolutionaryAI(BaseAI):
         """评估一个个体，并维护全局最优与「每个首步的最好分」。"""
         if self.timer.timeout:
             return VERY_BAD
+        # 将向量各项取到七位小数作为缓存键；键相同时，直接复用评分和首步。
         key = tuple(round(float(x), 7) for x in vector)
         cached = self._fitness_cache.get(key)
         if cached is None:
@@ -84,6 +85,7 @@ class EvolutionaryAI(BaseAI):
         """
         decoded = [decode(board, v, self.player, self.horizon)
                    for v in population]
+        # 挑出有首步且尚需估分的局面集中打分，已分胜负的个体另按结果计分。
         pending = [i for i, (first, state, _) in enumerate(decoded)
                    if first is not None and not (state.game_over and state.winner)]
         bulk = {}
@@ -115,6 +117,7 @@ class EvolutionaryAI(BaseAI):
     def _record(self, vector, score, first) -> float:
         self._evaluated += 1
         if first is not None:
+            # 同时记录每种首步的最高分和整个种群的最高分，用于展示候选和最终落子。
             if score > self._move_scores.get(first, VERY_BAD):
                 self._move_scores[first] = score
             if score > self._best_score:
@@ -190,6 +193,7 @@ class EvolutionaryAI(BaseAI):
             self._emit(on_progress)
             return forced
 
+        # 先给初始种群打一轮分，作为后续每一代改进走法的起点。
         pop = self._init_population(board)
         scores = self._assess_population(board, pop)
         self._publish(0, "棋理先验已注入")
@@ -198,6 +202,7 @@ class EvolutionaryAI(BaseAI):
         for gen in range(1, self.generations + 1):
             if self.timer.timeout:
                 break
+            # 由所选优化器生成下一代，随后把这一代的最佳走法和进度发送给界面。
             pop, scores = self._step(pop, scores, board, gen)
             self._publish(gen)
             self._emit(on_progress)

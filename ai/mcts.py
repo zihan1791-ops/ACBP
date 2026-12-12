@@ -145,6 +145,7 @@ class _MCTSNode:
 
         返回值为「站在根节点一方视角」的综合评分。
         """
+        # 选择分支时，平均收益体现已有表现，探索项给访问较少的子节点加分。
         exploit = self.winrate
         explore = _UCT_EXPLORE * math.sqrt(
             math.log(parent_visits) / self.visits)                         # 探索强度
@@ -228,6 +229,7 @@ class MCTSAI(BaseAI):
         # 根节点的 player 参数用 board.current_player,即「本节点将要落子的一方」。
         # state 传入副本,后续所有扩展 / 模拟都不会影响真实棋盘。
         root = _MCTSNode(board.copy(), None, None, board.current_player)
+        # 把内存中的根节点和记录里的根节点对应起来，后续扩展就能挂到正确的父节点。
         if self.record:
             root.record_id = self.record.root
         iterations = 0
@@ -239,6 +241,7 @@ class MCTSAI(BaseAI):
             rollout = [] if self.record and self.record.rollouts else None
             outcome = self._rollout(node.state, rollout)     # 0~1 的本方胜率估计
             self._backpropagate(node, outcome)      # 回传统计
+            # 把这轮模拟及沿途回传后的统计写入记录，供分析器按迭代回看。
             if self.record:
                 self.record.simulation(node, outcome, rollout)
             iterations += 1
@@ -305,6 +308,7 @@ class MCTSAI(BaseAI):
 
         返回的节点就是本轮「模拟」的起点。
         """
+        # 沿树向下选择：遇到还有走法没试过的节点，就在这里扩展一个分支。
         while not node.state.game_over:
             if not node.fully_expanded:
                 return self._expand(node)
@@ -322,6 +326,7 @@ class MCTSAI(BaseAI):
               不会污染父节点或真实棋盘;
             - 子节点的 player 取 child_state.current_player,即「下一步该谁走」。
         """
+        # 从待尝试列表末尾取出一步，在棋盘副本上走出它，得到子节点的局面。
         move = node.untried_moves.pop()
         child_state = node.state.copy()
         child_state.apply_move(move)
@@ -349,6 +354,7 @@ class MCTSAI(BaseAI):
 
         返回值的含义始终是「本方(self.player)视角的胜率」。
         """
+        # 从选中节点的局面另开一份棋盘，接下来的模拟落子只影响这份副本。
         sim = state.copy()
         kind = type(sim).__name__
         max_steps = sim.size * sim.size
@@ -372,6 +378,7 @@ class MCTSAI(BaseAI):
                 sim.fast_apply(move)
             else:
                 sim.apply_move(move)
+            # 开启模拟明细时，保存这一步，供回看本轮模拟的走法顺序。
             if moves is not None:
                 moves.append(move)
             steps += 1
@@ -487,6 +494,7 @@ class MCTSAI(BaseAI):
             outcome: 本轮模拟得到的一方胜率 (0 输 / 0.5 平 / 1 赢,
                      或评估映射出的连续值)。
         """
+        # 从本轮模拟的起点沿父节点回到根，每经过一个节点就累计一次访问和同一份本方收益。
         while node is not None:
             node.visits += 1
             node.wins += outcome
@@ -507,6 +515,7 @@ class MCTSAI(BaseAI):
 
         返回:根节点下要实际落子的子节点。
         """
+        # 优先比较样本充足的分支；若都未达门槛，就在全部子节点中按胜率、访问数选步。
         min_samples = max(3, root.visits // max(1, len(root.children)) // 3)
         qualified = [c for c in root.children if c.visits >= min_samples]
         pool = qualified or root.children
@@ -520,6 +529,7 @@ class MCTSAI(BaseAI):
         这里按访问次数排序而不是胜率:访问次数代表搜索实际投入的预算,
         更能反映算法「认真考虑过」的候选;胜率只作为辅助信息展示。
         """
+        # 界面列出访问最多的三个候选，便于观察搜索时间主要花在哪些走法上。
         ranked = sorted(root.children, key=lambda c: c.visits, reverse=True)[:3]
         self.think.top_moves = [ # type: ignore
             (c.move, c.visits, c.winrate) for c in ranked
