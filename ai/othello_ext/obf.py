@@ -12,6 +12,8 @@ MOVE_RE = re.compile(r"\b([A-Ha-h])([1-8])\b")
 def board_to_obf(board) -> str:
     """项目二维棋盘 → 64 字符行优先 + 轮次标记（X 黑 / O 白 / - 空）。"""
     cells = []
+    # 按从上到下、从左到右的顺序读棋盘，每格写成一个字符。
+    # X 表示黑子，O 表示白子，短横线表示空格。
     for row in board.board:
         for value in row:
             if value == BLACK:
@@ -30,4 +32,6 @@ def notation_to_rc(text):
     m = MOVE_RE.search(text)
     if m is None:
         return None
+    # 例如 D3 表示 D 列、第 3 行。
+    # 行和列都从 0 编号，先写行再写列，就得到 (2, 3)。
     return int(m.group(2)) - 1, ord(m.group(1).upper()) - ord("A")

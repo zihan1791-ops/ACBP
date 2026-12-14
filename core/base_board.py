@@ -42,8 +42,11 @@ class BaseBoard(ABC):
 
     def __init__(self, size: int) -> None:
         # 棋盘边长（路数 / 格数）
+        # self 指正在使用的这块棋盘。size 是一条边有多少格，例如五子棋常用 15。
         self.size: int = size
         # 二维棋盘矩阵
+        # 先做一行全是 EMPTY 的格子，再为每一行重复这个动作。
+        # board[2][3] 就是第 3 行第 4 列。
         self.board: List[List[int]] = [
             [EMPTY for _ in range(size)] for _ in range(size)
         ]
@@ -60,6 +63,8 @@ class BaseBoard(ABC):
         # 走法历史记录，元素为 (row, col, player)
         self.history: List[Tuple[int, int, int]] = []
         # make/unmake 撤销栈：搜索推演时原地落子 + 回溯，避免反复 copy()
+        # 对局中的 history 按顺序记下走过的棋。
+        # 搜索中的 _undo_stack 则保存每次试走前的完整局面。
         self._undo_stack: List[tuple] = []
 
     # ===================== 子类必须实现的抽象接口 =====================
@@ -91,10 +96,13 @@ class BaseBoard(ABC):
     @staticmethod
     def opponent(player: int) -> int:
         """返回对手玩家编号：黑 ↔ 白。"""
+        # 这是 Python 的条件表达式。传入黑方就交回白方，传入白方就交回黑方。
         return WHITE if player == BLACK else BLACK
 
     def in_bounds(self, row: int, col: int) -> bool:
         """判断坐标是否在棋盘范围内。"""
+        # 行号和列号都从 0 开始。以 15 路棋盘为例，
+        # 0 到 14 都能用，-1 和 15 都在棋盘外。
         return 0 <= row < self.size and 0 <= col < self.size
 
     def get_piece(self, row: int, col: int) -> int:
@@ -109,9 +117,13 @@ class BaseBoard(ABC):
             # 临时切换视角统计指定玩家合法步（不改变当前状态）
             saved = self.current_player
             self.current_player = player
+            # 例如现在轮到黑方，也能临时替白方数一数合法走法。
+            # 只要找到至少一步，结果就是 True。
             result = len(self.get_legal_moves()) > 0
             self.current_player = saved
             return result
+        # 没有特别指定颜色时，直接问当前行棋方能不能走。
+        # 具体规则由对应棋种的棋盘提供。
         return len(self.get_legal_moves()) > 0
 
     def _geometry(self) -> BitboardGeometry:
@@ -127,6 +139,8 @@ class BaseBoard(ABC):
         位板是按需构建的局部加速结构，不持久化 —— 这样外部代码直接写
         board.board（试探性落子、测试构造局面）也不会造成状态失同步。
         """
+        # 取出实际行数和列数。
+        # 下一步会把“哪些格子为空、哪些有黑子或白子”分别存成一组二进制位。
         rows = len(self.board)
         cols = len(self.board[0]) if rows else 0
         return build_masks(self.board, rows, cols)
@@ -142,10 +156,13 @@ class BaseBoard(ABC):
 
     def _swap_player(self) -> None:
         """切换当前回合玩家。"""
+        # 例如当前由黑方落子，opponent 返回白方。
+        # 把它写回 current_player，就轮到白方。
         self.current_player = self.opponent(self.current_player)
 
     def _record_move(self, row: int, col: int, player: int) -> None:
         """记录一步走法到历史列表。"""
+        # 把这一步的行、列、行棋方放在一起，追加到这份棋盘自己的历史记录里。
         self.history.append((row, col, player))
 
     # ===================== make / unmake（搜索推演专用） =====================
@@ -164,11 +181,15 @@ class BaseBoard(ABC):
 
     def _snapshot(self) -> tuple:
         """捕获可回溯状态；子类有额外字段时在末尾追加并覆盖 _restore。"""
+        # row[:] 逐行复制棋子，避免后续试走改到存档。
+        # 还要保存轮到谁、谁赢了，以及棋谱原先有多长。
         return ([row[:] for row in self.board],
                 self.current_player, self.last_move, self.move_count,
                 self.game_over, self.winner, len(self.history))
 
     def _restore(self, snap: tuple) -> None:
+        # 将存档里的前七项各自放回棋盘。
+        # 围棋的劫点、象棋的重复走法等额外状态由对应棋种恢复。
         rows, player, last, count, over, winner, hist_len = snap[:7]
         self.board = rows
         self.current_player = player
@@ -186,11 +207,15 @@ class BaseBoard(ABC):
         snap = self._snapshot()
         if not self._apply_unchecked(move):
             return False
+        # 假设先试走 A，再试走 B，
+        # 栈里依次存着“走 A 前”和“走 B 前”两份快照。
         self._undo_stack.append(snap)
         return True
 
     def pop(self) -> bool:
         """撤销最近一次 push，完整还原棋盘与对局状态。"""
+        # 没有保存过试走前的局面就无法撤回。
+        # 否则先撤最后一步 B，再调用一次才能撤 A。
         if not self._undo_stack:
             return False
         # 取出最近一次成功试走前的快照，让下一条分支从同一个局面出发。
@@ -209,9 +234,11 @@ class BaseBoard(ABC):
         target.size = self.size
         # 行拷贝比 deepcopy 快数倍：棋盘元素均为不可变整数，无需递归复制
         target.board = [row[:] for row in self.board]
+        # 复制棋子以后，还要复制行棋方和胜负状态，才能从同一个回合开始试走。
         target.current_player = self.current_player
         target.last_move = self.last_move
         target.move_count = self.move_count
         target.game_over = self.game_over
         target.winner = self.winner
+        # 另建一份棋谱列表，让副本能追加模拟走法，原棋盘仍保留原来的历史。
         target.history = list(self.history)

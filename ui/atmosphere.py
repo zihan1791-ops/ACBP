@@ -14,7 +14,7 @@ import random
 import pygame
 
 from . import theme
-from . import assets
+from . import app_icon, assets
 
 _paper_cache: dict = {}
 
@@ -81,12 +81,11 @@ def masthead(surface: pygame.Surface, w: int, section: str,
              version: str = VERSION) -> int:
     """统一刊头：品牌 + 栏目名 + 版本号，底部双发丝线。返回内容区起始 y。"""
     s = theme.S
-    mark = pygame.Surface((s(10), s(10)), pygame.SRCALPHA)
-    mark.fill((*theme.CINNABAR, 255))
-    surface.blit(mark, (s(GUTTER), s(26)))
+    mark = app_icon.icon(s(38), backdrop=False)
+    surface.blit(mark, mark.get_rect(midleft=(s(GUTTER), s(31))))
 
     brand = assets.tracked("mono", s(16), "ACBP", theme.INK)
-    surface.blit(brand, (s(GUTTER) + s(20), s(21)))
+    surface.blit(brand, (s(GUTTER) + s(46), s(21)))
 
     label = assets.mixed(s(19), section, theme.INK_SOFT)
     surface.blit(label, (s(GUTTER) + s(120), s(19)))

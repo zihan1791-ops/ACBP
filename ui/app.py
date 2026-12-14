@@ -14,7 +14,7 @@ pygame 应用主循环与场景切换器（≈ 路由表）。
 
 import pygame
 
-from . import theme, motion, assets, ai_runner, piece_skins
+from . import theme, motion, assets, ai_runner, piece_skins, app_icon
 from .main_menu import MainMenu
 from .game_scene import GameScene
 from .replay_scene import ReplayScene
@@ -33,10 +33,12 @@ class App:
 
         # 先按实际窗口尺寸重算画布缩放与全部字号/间距令牌，再创建窗口
         theme.set_canvas(cfg)
+        app_icon.set_app_id()
         pygame.init()
         # 真实窗口模式：启动时预热长驻 worker，首个 AI 回合不再有 spawn 卡顿
         if ai_runner.default_mode() == "async":
             ai_runner.warmup()
+        pygame.display.set_icon(app_icon.icon(64))
         pygame.display.set_caption("ACBP · 棋类综合对战平台")
         w, h = theme.window_size(cfg)
         self.screen = pygame.display.set_mode((w, h))

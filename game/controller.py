@@ -81,6 +81,8 @@ class GameController:
         if not self.current_player.is_human:
             return False
 
+        # 先查当前棋种允许走的全部位置。
+        # 点到不合法的位置时给出原因，行棋方仍然可以重新选择。
         legal = self.board.get_legal_moves()
         if move not in legal:
             reason = ""
@@ -109,6 +111,8 @@ class GameController:
             return None
 
         self.ai_thinking = True
+        # 在同步模式下，程序会在这里等 AI 选完。
+        # 拿到的是建议走法，走到棋盘上要等 apply_ai_move。
         move = player.ai.select_move(self.board, on_progress=on_progress)
         self.ai_thinking = False
         return self.apply_ai_move(move, player)
@@ -131,6 +135,8 @@ class GameController:
         player = player or self.current_player
         if player.is_human:
             return None
+        # None 表示 AI 没有交回落子坐标。
+        # 这里记一条提示就结束，棋谱不会多出一步。
         if move is None:
             self.last_event = f"{player.describe()} 无合法步可走"
             return None
@@ -143,6 +149,8 @@ class GameController:
 
         # 正式落子前保存悔棋快照，落子后再统一更新回合状态和棋谱。
         self._push_snapshot()
+        # 分析器里可能已经试过很多条路。
+        # 正式棋盘只走最后交回来的这一步，然后再更新对局记录。
         self.board.apply_move(move)
         self._after_move()
         return move
@@ -155,6 +163,8 @@ class GameController:
             # 象棋棋子编码为 side*10+kind，由棋盘自己给出落子方
             side = (self.board.last_player() if hasattr(self.board, "last_player")
                     else self.board.board[last[0]][last[1]])
+            # 把实际行棋方和走法一起记下。
+            # 例如黑白棋可能连续两手都是黑方，回放时需要知道每手由谁走。
             self.moves.append({
                 "player": side,
                 "move": [last[0], last[1]],
@@ -178,6 +188,8 @@ class GameController:
         for _ in range(steps):
             if not self._snapshots:
                 break
+            # 从最近保存的局面开始恢复。
+            # 回到一步之前的棋盘，也要删掉棋谱中对应的最后一手。
             self.board = self._snapshots.pop()
             if self.moves:
                 self.moves.pop()  # 棋谱同步回退
@@ -288,6 +300,7 @@ class GameController:
             return
 
         winner = self.board.winner
+        # 这份棋谱用于重放整盘棋，保存双方身份、实战走法、搜索参数和最终结果。
         record = {
             "game": self.game_kind,
             "board_size": self.board_size,

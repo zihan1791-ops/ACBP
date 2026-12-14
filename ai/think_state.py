@@ -21,10 +21,14 @@ class ThinkState:
 
     def reset(self, algo: str, player: int) -> None:
         """开始新一步思考：清空全部统计字段并置为激活状态。"""
+        # 这里准备的是界面要显示的信息。
+        # 游戏每开始想新的一手，旧的计数和推荐走法都要清空。
         self.active: bool = True        # 是否正在思考
         self.algo: str = algo           # 算法名称（mcts / alphabeta / random）
         self.player: int = player       # 思考方玩家编号
         self.phase: str = ""            # 当前阶段描述，如「迭代加深 · 第 3 层」
+        # 读 done 时要先看 algo。比如数值同为 20，
+        # MCTS 表示做了 20 轮，Alpha-Beta 表示进入了 20 个搜索节点。
         self.done: int = 0              # 已完成工作量（MCTS 迭代数 / αβ 已评估节点数）
         self.total: int = 0             # 工作总量预算（0 表示无总量概念）
         self.depth: int = 0             # 当前搜索深度
@@ -39,4 +43,6 @@ class ThinkState:
 
     def finish(self) -> None:
         """思考结束：置为非激活状态。"""
+        # 把“正在思考”关掉，保留上面算出的走法和分数，
+        # 界面还能显示这次搜索的结论。
         self.active = False

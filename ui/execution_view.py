@@ -27,6 +27,8 @@ class ViewerLease:
             self.release()
             path.write_text("", encoding="utf-8")
             self.path = path
+        # 窗口定期刷新这个小文件的时间，
+        # 告诉搜索进程“我还在看，请继续等我放行”。
         if time.monotonic() >= self.renew_at:
             self.path.touch()
             self.renew_at = time.monotonic() + .5
@@ -113,6 +115,8 @@ class ExecutionWindow:
         self.source.configure(state="disabled")
         self.feed = self.display_key = self.file_key = None
         self.index = -1
+        # frozen 控制画面停在哪一条历史记录，
+        # paused 控制搜索进程能否继续执行。两者可以同时生效。
         self.frozen = False
         self.paused = False
         self.lease = ViewerLease()
@@ -138,6 +142,7 @@ class ExecutionWindow:
         self.update_view()
 
     def toggle_pause(self):
+        # 切换暂停时先回到当前搜索的位置，这样看到的是 AI 现在停住的地方。
         self.paused = not self.paused
         self.frozen = False
         self.display_key = None
@@ -205,6 +210,8 @@ class ExecutionWindow:
             # Keep the real worker stopped while inspecting other frames or tree events.
             if self.paused:
                 step = None
+            # 只有实时逐行查看或实际暂停时，才需要搜索进程等待。
+            # 全速模式下窗口会读取最新进度。
             watching = step is None and (self.paused or self.paced.get() and not self.frozen)
             if watching:
                 try:
@@ -261,6 +268,8 @@ class ExecutionWindow:
                 self.empty("等待第一行代码" if step is None else "该事件之前尚无执行记录")
                 return
             self.show(index)
+            # 先显示本行。暂停时等用户点“执行一行”，
+            # 正常跟随时等显示时间到了再自动放行。
             if self.ready:
                 if self.paused:
                     self.step_button.configure(state="normal")
@@ -289,6 +298,8 @@ class ExecutionWindow:
         self.index = index
         self.frames.delete(0, "end")
         # Innermost call first, with outer callers directly underneath.
+        # 调用栈最上面是当前运行的函数，往下一项是从哪里调用它的。
+        # 递归时同名函数可能出现多次。
         for _, name, line in reversed(sample["stack"]):
             self.frames.insert("end", f" {name}  · {line}")
         self.frames.selection_set(0)
@@ -306,12 +317,16 @@ class ExecutionWindow:
         name, _, line = self.feed.samples[self.index]["stack"][-1-depth]
         self.location.set(f"{name}   ·   第 {line} 行")
         key = (self.feed.path, name)
+        # 从一个源文件跳到另一个时，载入当时保存的源码文本。
+        # 回放旧对局时，看到的也是当时的注释。
         if key != self.file_key:
             self.file_key = key
             self.load_source(self.feed.sources[name])
         # 把高亮移到所选函数的当前行，并将这行滚入可见区域。
         self.source.tag_remove("active", "1.0", "end")
         self.source.tag_add("active", f"{line}.0", f"{line+1}.0")
+        # 先让高亮行上方的几行进入视野，
+        # 再确认高亮行本身可见，便于同时阅读前面的说明。
         self.source.see(f"{max(1,line-4)}.0")
         self.source.see(f"{line}.0")
 

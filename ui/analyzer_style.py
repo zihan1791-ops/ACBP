@@ -1,9 +1,14 @@
-"""Silver surfaces, cobalt folds and a small orbital mark for the analysis tools."""
+"""Silver surfaces and cobalt folds for the analysis tools."""
 
 import ctypes
 from ctypes import wintypes
+from io import BytesIO
 import tkinter as tk
 from tkinter import ttk
+
+import pygame
+
+from .app_icon import icon
 
 PAPER = "#f3f5fb"
 WHITE = "#ffffff"
@@ -36,8 +41,15 @@ def fit_window(window, preferred, minimum):
     window.geometry(f"{min(width, px(preferred[0]))}x{min(height, px(preferred[1]))}")
 
 
+def _photo(window, size):
+    data = BytesIO()
+    pygame.image.save(icon(size), data, "icon.png")
+    return tk.PhotoImage(master=window, data=data.getvalue())
+
+
 def install(window):
     px = pixel_scale(window)
+    window.iconphoto(True, _photo(window, px(32)), _photo(window, px(16)))
     style = ttk.Style(window)
     style.theme_use("clam")
     style.configure(".", font=(FONT, 10), background=PAPER, foreground=INK,
@@ -63,6 +75,7 @@ def install(window):
 def masthead(parent, title):
     px = pixel_scale(parent)
     canvas = tk.Canvas(parent, height=px(66), bg=NAVY, highlightthickness=0)
+    canvas.logo = _photo(canvas, px(36))
     canvas.pack(fill="x")
 
     def paint(event):
@@ -73,9 +86,7 @@ def masthead(parent, title):
         canvas.create_polygon(w-165,0,w-82,0,w-156,66,fill="#304984",outline="")
         canvas.create_arc(w-177,-62,w+66,98,start=184,extent=133,style="arc",outline="#7284ae")
         canvas.create_text(64,33,text=title,anchor="w",fill="#f5f7ff",font=(FONT,18,"bold"))
-        x, y = 34, 33
-        canvas.create_polygon(x,y-14,x+3,y-3,x+12,y,x+3,y+3,x,y+14,x-3,y+3,x-12,y,x-3,y-3,
-                              fill="#d6e6ff",outline="")
+        canvas.create_image(34, 33, image=canvas.logo)
         canvas.create_oval(w-55,32,w-51,36,fill="#dce9ff",outline="")
         canvas.scale("all", 0, 0, factor, factor)
     canvas.bind("<Configure>", paint)

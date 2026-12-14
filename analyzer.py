@@ -14,6 +14,7 @@ from core import BOARD_CLASSES
 from core.chess.board import decode_sq, piece_name, piece_side
 from utils.paths import resolve_path
 from ui import analyzer_style as colors
+from ui.app_icon import set_app_id
 from ui.dpi import enable_dpi_awareness
 from ui.execution_view import ExecutionWindow
 
@@ -491,6 +492,7 @@ class Analyzer:
 
 if __name__ == "__main__":
     enable_dpi_awareness()
+    set_app_id()
     root = tk.Tk()
     Analyzer(root, Path(sys.argv[1]) if len(sys.argv) > 1 else None)
     root.mainloop()

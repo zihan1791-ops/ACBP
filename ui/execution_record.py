@@ -20,6 +20,7 @@ class LineHistory:
         self.cached = (-1, None)
 
     def append_block(self, offset, count):
+        # 先记下这批记录从第几个行事件开始，再记下它从文件的第几个字节开始。
         self.starts.append(self.count)
         self.offsets.append(offset)
         self.count += count
@@ -32,6 +33,8 @@ class LineHistory:
             index += self.count
         if not 0 <= index < self.count:
             raise IndexError(index)
+        # 例如前两批分别从编号 0 和 100 开始。
+        # 要看第 125 号事件，先找到第二批，再读其中编号 25 的位置。
         block = bisect.bisect_right(self.starts, index) - 1
         if block != self.cached[0]:
             with self.path.open("rb") as stream:
@@ -49,6 +52,8 @@ class LineHistory:
         data = self.cached[1]
         if isinstance(data, dict):  # Older recordings contain individual stack samples.
             return data
+        # 把一条记录拆成调用编号、代码行号、树事件编号和时间。
+        # 下面再按调用编号找出函数名字。
         context, line, step, ms = LINE.unpack_from(data, (index-self.starts[block])*LINE.size)
         stack = []
         # 从当前函数沿父调用向上查，拼出这一时刻的函数栈和每层停留的行号。
@@ -59,6 +64,8 @@ class LineHistory:
         return dict(ms=ms, step=step, stack=stack[::-1])
 
     def at_step(self, step):
+        # 两次树事件之间可能执行了很多行代码。
+        # 回看时选出树事件序号不超过目标值的最后一行。
         return bisect.bisect_right(self, step, key=lambda item: item["step"]) - 1
 
 
@@ -78,6 +85,8 @@ class Samples:
         start = self.offset
         deadline = time.monotonic() + time_budget if time_budget is not None else None
         with self.path.open("rb") as stream:
+            # 从上一次读完的位置往后读。
+            # 这样窗口刷新时，只需处理这段时间内新写入的记录。
             stream.seek(self.offset)
             for raw in stream:
                 # 搜索进程可能还在写最后一条记录，读到换行符后再把它纳入索引。

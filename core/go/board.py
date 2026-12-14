@@ -44,6 +44,8 @@ class GoBoard(BaseBoard):
     def _go_ctx(self):
         """(geometry, {取值: 位板}, occupied, empty)：一次构建，整轮复用。"""
         geo, masks = self._bitboards()
+        # 先把黑子和白子的位置合在一起，得到所有已占位置。
+        # 全盘去掉这些位置，剩下的就是空点。
         occupied = masks[BLACK] | masks[WHITE]
         return geo, masks, occupied, geo.full ^ occupied
 
@@ -53,6 +55,8 @@ class GoBoard(BaseBoard):
         """返回当前玩家全部合法空位（排除自杀点与打劫禁着点）。"""
         geo, masks, occupied, empty = self._go_ctx()
         player = self.current_player
+        # 如果有一个暂时不能回提的位置，就把它单独标成 1。
+        # 没有劫点时，ko_bit 为 0。
         ko_bit = (1 << (self.ko_point[0] * self.size + self.ko_point[1])) \
             if self.ko_point is not None else 0
         moves: List[Tuple[int, int]] = []
@@ -60,6 +64,8 @@ class GoBoard(BaseBoard):
         # 排除禁止立即回提的劫点，再逐个试算余下空位能否落子。
         for idx in iter_bits(empty & ~ko_bit):
             row, col = divmod(idx, self.size)
+            # 试算会返回两件事，“能不能下”和“会提掉哪些子”。
+            # 此处只取第一个结果 [0] 来筛走法。
             if self._placement_is_legal(row, col, player,
                                         (geo, masks, occupied, empty))[0]:
                 moves.append((row, col))
@@ -75,6 +81,8 @@ class GoBoard(BaseBoard):
             2. 四个相邻方向上的对方连通块，无气者整块计入 captured；
             3. 提子后重新求己方所在块的气，有气或提了子才合法（自杀禁着）。
         """
+        # 扫全盘时多个候选共用一份棋子分布。
+        # 单独问某一步能否落子时，才需要在这里重新算。
         if ctx is None:
             ctx = self._go_ctx()
         geo, masks, occupied, empty = ctx
@@ -82,18 +90,26 @@ class GoBoard(BaseBoard):
         place = 1 << idx
         opponent = self.opponent(player)
         opp_mask = masks[opponent]
+        # 先假设这格已经有了我的棋。
+        # 把它加入己方棋子和已占位置，同时从空点里去掉。
         my_mask = masks[player] | place
         occ_after = occupied | place
         empty_after = empty & ~place
 
+        # captured 记需要提掉的对方棋子，seen 记已经检查过的棋子。
+        # 两份记录一开始都是空的。
         captured = 0
         seen = 0
         # 只检查紧邻落点的敌方棋块；落子后失去最后一口气的整块棋都要提走。
         for ni in iter_bits(geo.neighbor_mask[idx] & opp_mask):
+            # 一块对方棋可能有两颗子都挨着这个落点。
+            # 第一颗检查过整块后，遇到第二颗就直接跳过。
             if (seen >> ni) & 1:
                 continue
             group, libs = geo.group(opp_mask, ni)
             seen |= group
+            # 气是棋块上下左右紧挨着的空点。
+            # 若我刚好占了它的最后一口气，这块棋就要整块移走。
             if not (libs & empty_after):
                 captured |= group
 
@@ -101,6 +117,8 @@ class GoBoard(BaseBoard):
         occ_final = occ_after & ~captured
         empty_final = geo.full ^ occ_final
         _, my_libs = geo.group(my_mask, idx)
+        # 例如刚才四周都被围住，但这一手能提掉邻近的白子。
+        # 空出来的位置就让新下的黑子有了气。
         legal = bool(my_libs & empty_final) or bool(captured)
         return legal, geo.cells_of(captured) if captured else []
 
@@ -108,6 +126,8 @@ class GoBoard(BaseBoard):
         """落子 + 提子 + 打劫 / 计数更新（不含合法性校验）。"""
         player = self.current_player
         self.board[row][col] = player
+        # 这里才把刚才算出的提子落实到棋盘。
+        # 把被提的点逐个改成空位，再给落子方累计提子数。
         for cr, cc in captured:
             self.board[cr][cc] = EMPTY
         if player == BLACK:
@@ -133,8 +153,11 @@ class GoBoard(BaseBoard):
             return False
         if self.board[row][col] != EMPTY:
             return False
+        # 例如上一步黑方刚提掉一颗白子，白方马上点同一格就会在这里被拒绝。
         if self.ko_point is not None and (row, col) == self.ko_point:
             return False
+        # 此时既需要判断能不能下，也需要知道提哪些子。
+        # 通过检查后，下面会把提子名单交给落子函数。
         legal, captured = self._placement_is_legal(row, col, self.current_player)
         if not legal:
             return False
@@ -169,6 +192,8 @@ class GoBoard(BaseBoard):
         """深拷贝当前棋盘状态（含提子数与打劫禁着点），供 AI 搜索推演。"""
         new_board = GoBoard(self.size)
         self._base_copy_state(new_board)
+        # 复制局面时也要带上双方已提子数和劫点。
+        # 否则搜索可能把眼下禁止回提的点算成合法走法。
         new_board.black_captured = self.black_captured
         new_board.white_captured = self.white_captured
         new_board.ko_point = self.ko_point
@@ -181,6 +206,7 @@ class GoBoard(BaseBoard):
                                       self.white_captured, self.ko_point)
 
     def _restore(self, snap: tuple) -> None:
+        # 撤销试走时，先恢复棋盘和行棋方，再把这一步改变的提子数和劫点也退回去。
         super()._restore(snap)
         self.black_captured = snap[7]
         self.white_captured = snap[8]
@@ -222,6 +248,8 @@ class GoBoard(BaseBoard):
                 boundary: Set[int] = set()
                 queue: List[Tuple[int, int]] = [(r, c)]
                 visited.add((r, c))
+                # 先拿出一个待检查的空点，
+                # 再把它旁边尚未检查的空点加入列表，直到走遍这一整片空地。
                 while queue:
                     cr, cc = queue.pop()
                     region.append((cr, cc))
@@ -233,6 +261,8 @@ class GoBoard(BaseBoard):
                             visited.add((nr, nc))
                             queue.append((nr, nc))
                         elif self.board[nr][nc] != EMPTY:
+                            # 集合只记颜色，每种颜色只记一次。
+                            # 遇到十颗黑子和两颗白子，也只记黑、白。
                             boundary.add(self.board[nr][nc])
 
                 # 区域只接触一种颜色时，整片区域计入该方
@@ -241,6 +271,8 @@ class GoBoard(BaseBoard):
                 elif boundary == {WHITE}:
                     white_area += len(region)
 
+        # 两种颜色都挨着的空地不给任何一方。
+        # 各方得分是盘上自己的棋子数加上独占的空点数。
         return black_stones + black_area, white_stones + white_area
 
     def count_pieces(self) -> Tuple[int, int]:

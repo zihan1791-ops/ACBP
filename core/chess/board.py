@@ -60,15 +60,21 @@ _ELEPHANT_STEPS = [(2, 2), (2, -2), (-2, 2), (-2, -2)]
 
 
 def encode_sq(row: int, col: int) -> int:
+    # 每行 9 个位置，从 0 编号。
+    # 例如坐标 (2, 3) 编成 2 × 9 + 3 = 21，一步棋用起点和终点两个编号表示。
     return row * COLS + col
 
 
 def decode_sq(idx: int) -> Tuple[int, int]:
+    # 把编号拆回坐标。例如 21 除以 9，
+    # 商为 2、余数为 3，所以回到第 2 号行、第 3 号列。
     return divmod(idx, COLS)
 
 
 def piece_side(cell: int) -> int:
     """从棋子编码取阵营；空格返回 EMPTY。"""
+    # 十位表示阵营，个位表示棋种。以 15 为例，
+    # 整除 10 得到第 1 方，取余得到 5 号棋子“车”。
     return cell // 10 if cell else EMPTY
 
 
@@ -80,6 +86,7 @@ def piece_name(cell: int) -> str:
     if not cell:
         return ""
     side, kind = piece_side(cell), piece_kind(cell)
+    # 项目用 BLACK 表示先手。切换到象棋时，先手用红方的“帅、仕、相”等名称。
     table = _RED_NAMES if side == BLACK else _BLACK_NAMES
     return table.get(kind, "")
 
@@ -110,6 +117,7 @@ class ChessBoard(BaseBoard):
     def __init__(self, size: int = ROWS) -> None:
         super().__init__(ROWS)
         self.rows, self.cols = ROWS, COLS
+        # 象棋有 10 行、9 列，这里按实际行列数建立棋盘，再摆放开局棋子。
         self.board = [[EMPTY for _ in range(COLS)] for _ in range(ROWS)]
         self._init_pieces()
         # 同一局面的合法步缓存：将军过滤很贵，搜索中重复局面极多
@@ -121,6 +129,7 @@ class ChessBoard(BaseBoard):
     def _init_pieces(self) -> None:
         back = [ROOK, HORSE, ELEPHANT, ADVISOR, KING,
                 ADVISOR, ELEPHANT, HORSE, ROOK]
+        # 两方的车马象士按同一列顺序摆在棋盘两端，将帅都在中间一列。
         for col, kind in enumerate(back):
             self.board[0][col] = _piece(WHITE, kind)
             self.board[9][col] = _piece(BLACK, kind)
@@ -135,12 +144,16 @@ class ChessBoard(BaseBoard):
 
     def _bitboards(self) -> _Bitboards:
         """从二维列表一次性构建位板；O(90) 整数循环，整轮规则计算复用。"""
+        # 同一个位置要能按两个条件找到。
+        # 比如红车的位置既记在红方里，也记在所有车里。
         side = {BLACK: 0, WHITE: 0}
         kind = {k: 0 for k in _ALL_KINDS}
         bit = 1
         for row in self.board:
             for cell in row:
                 if cell:
+                    # 当前格有子，就把这一位标在对应的阵营和兵种里。
+                    # 每过一格 bit 都左移一位。
                     side[cell // 10] |= bit
                     kind[cell % 10] |= bit
                 bit <<= 1
@@ -167,6 +180,8 @@ class ChessBoard(BaseBoard):
     def copy(self) -> "ChessBoard":
         new_board = ChessBoard(self.size)
         self._base_copy_state(new_board)
+        # 相同的棋子布局可能有不同的往返记录。
+        # 搜索副本也要知道某一方是否必须变招。
         new_board._last_own_move = dict(self._last_own_move)
         new_board._repeat_streak = dict(self._repeat_streak)
         return new_board
@@ -186,6 +201,8 @@ class ChessBoard(BaseBoard):
         prev = self._last_own_move.get(side)
         if prev is None:
             return False
+        # 例如上次我从 A 走到 B，这次又从 B 原路退到 A，
+        # 按本项目的简化规则记为重复一次。
         src, dst = move
         ps, pd = prev
         return (src, dst) == (ps, pd) or (src, dst) == (pd, ps)
@@ -200,6 +217,8 @@ class ChessBoard(BaseBoard):
         """该走法若因连续重复被禁，返回提示文案；否则返回空串。"""
         if side is None:
             side = self.current_player
+        # 把准备走的这一步也算上。连续次数达到上限，
+        # 且走法仍然重复时，要求这一方换一步。
         if (self._repeat_streak.get(side, 0) + 1 >= REPEAT_LIMIT
                 and self.is_repeat_move(move, side)):
             return "禁止连续重复走法（长打须变着），请改走其它着法"
@@ -211,6 +230,7 @@ class ChessBoard(BaseBoard):
     def _note_move(self, src: int, dst: int, side: int) -> None:
         """落子后累计该方连续重复次数（推演路径也调用，保持规则一致）。"""
         repeat = self.is_repeat_move((src, dst), side)
+        # 同一方继续往返就累加次数。换了一条路线，新的连续记录从 1 开始。
         self._repeat_streak[side] = (self._repeat_streak.get(side, 0) + 1
                                      if repeat else 1)
         self._last_own_move[side] = (src, dst)
@@ -228,6 +248,8 @@ class ChessBoard(BaseBoard):
 
     @staticmethod
     def _in_palace(row: int, col: int, side: int) -> bool:
+        # 九宫只有中央三列。红方在棋盘下方三行，
+        # 另一方在上方三行，将帅和士都要检查这个范围。
         if not (3 <= col <= 5):
             return False
         return 7 <= row <= 9 if side == BLACK else 0 <= row <= 2
@@ -249,6 +271,7 @@ class ChessBoard(BaseBoard):
         """将帅同列且中间无子：视为非法局面（白脸将）。"""
         if bb is None:
             bb = self._bitboards()
+        # 从“所有将帅的位置”中分别挑出红帅和黑将，得到两个单独的位置。
         red = bb.kind[KING] & bb.side[BLACK]
         dark = bb.kind[KING] & bb.side[WHITE]
         # 与旧实现保持一致：任一方将缺失 / 不同列时均不算照面
@@ -257,12 +280,15 @@ class ChessBoard(BaseBoard):
         ri, di = red.bit_length() - 1, dark.bit_length() - 1
         rr, rc = divmod(ri, COLS)
         dr, dc = divmod(di, COLS)
+        # 将帅的列号不同就不会照面。同列时再从红帅开始，沿着黑将的方向往前找。
         if rc != dc:
             return False
         step = 1 if dr > rr else -1
         # 从一方将帅沿同一列寻找第一个棋子，若直接遇到对方将帅，两将就已照面。
         for i in bb.geo.ray(ri, step, 0):
             if (bb.occ >> i) & 1:
+                # 碰到的第一颗棋就是对方将，说明中间空无一子。
+                # 碰到其他棋子就说明有人挡着。
                 return i == di
         return False
 
@@ -274,6 +300,7 @@ class ChessBoard(BaseBoard):
         geo, occ, own = bb.geo, bb.occ, bb.side[side]
         idx = row * COLS + col
         result: List[int] = []
+        # 车和炮都沿上下左右走，换一个方向就要重新判断有没有棋子挡路。
         for dr, dc in _ORTHO:
             jumped = False
             for i in geo.ray(idx, dr, dc):
@@ -282,15 +309,21 @@ class ChessBoard(BaseBoard):
                 if cannon:
                     # 炮遇到第一颗棋子后有了炮架，此后只检查下一颗挡路的棋子能否吃掉。
                     if not jumped:
+                        # 炮还没碰到炮架时，可以停在沿途任意空位。
+                        # 第一颗挡路的棋只充当炮架。
                         if not occupied:
                             result.append(i)
                         else:
                             jumped = True
                     elif occupied:
+                        # 已经隔了一颗棋。再遇到一颗棋时，
+                        # 若属于对方就能吃，无论哪方都要停止往前找。
                         if not (own & bit):
                             result.append(i)
                         break
                 else:
+                    # 轮到车的规则。一路上的空位都能停，
+                    # 第一颗挡路的棋如果属于对方也能吃。
                     if not occupied:
                         result.append(i)
                     else:
@@ -308,12 +341,15 @@ class ChessBoard(BaseBoard):
         side, kind = piece_side(cell), piece_kind(cell)
         targets: List[int] = []
 
+        # 各兵种共用这个检查。目标必须在棋盘里面，
+        # 而且不能落在自己已有棋子的格子上。
         def add(r: int, c: int) -> None:
             if 0 <= r < ROWS and 0 <= c < COLS:
                 idx = r * COLS + c
                 if not (own & (1 << idx)):
                     targets.append(idx)
 
+        # 将帅在九宫里横竖走一格。下面的士也受九宫限制，但只能斜走一格。
         if kind == KING:
             for dr, dc in _ORTHO:
                 r, c = row + dr, col + dc
@@ -329,6 +365,8 @@ class ChessBoard(BaseBoard):
                 r, c = row + dr, col + dc
                 if not (0 <= r < ROWS and 0 <= c < COLS):
                     continue
+                # 象只能在己方半场活动。
+                # 目标已经过河就直接跳过，留在本方再检查象眼。
                 if not self._own_half(r, side):
                     continue
                 # 相走两步斜线，先检查斜线中点的象眼是否被占住。
@@ -343,6 +381,8 @@ class ChessBoard(BaseBoard):
                 if not (0 <= r < ROWS and 0 <= c < COLS):
                     continue
                 # 找出马起跳时先经过的直邻格，马腿被堵就排除这一落点。
+                # 例如马要下移两行、右移一列，先看正下方一格。
+                # 那里有子挡着，这个“日”字就跳不过去。
                 lr = row + (dr // 2 if abs(dr) == 2 else 0)
                 lc = col + (dc // 2 if abs(dc) == 2 else 0)
                 if not (0 <= lr < ROWS and 0 <= lc < COLS):
@@ -353,6 +393,8 @@ class ChessBoard(BaseBoard):
         elif kind in (ROOK, CANNON):
             targets.extend(self._slide(row, col, side, kind == CANNON, bb))
         elif kind == PAWN:
+            # 兵卒始终能尝试向前走。
+            # 过河后再增加向左、向右两个选择，仍然不能后退。
             forward = -1 if side == BLACK else 1
             add(row + forward, col)
             crossed = row <= 4 if side == BLACK else row >= 5
@@ -367,6 +409,8 @@ class ChessBoard(BaseBoard):
         if bb is None:
             bb = self._bitboards()
         result: List[Tuple[int, int]] = []
+        # src 是选中的己方棋子所在位置。
+        # 逐一找出它按兵种规则能到的 dst，再把它们配成一步棋。
         for src in iter_bits(bb.side[side]):
             r, c = divmod(src, COLS)
             cell = self.board[r][c]
@@ -384,6 +428,8 @@ class ChessBoard(BaseBoard):
         """
         if bb is None:
             bb = self._bitboards()
+        # 将军检查从自己的将帅出发。先找到将帅，
+        # 再反过来看敌方哪些棋能攻击到这个位置。
         king_mask = bb.kind[KING] & bb.side[side]
         if not king_mask:
             return True                # 将已被吃掉
@@ -400,6 +446,8 @@ class ChessBoard(BaseBoard):
         # 1) 车：射线上第一个挡子即敌车；炮：第二个挡子是敌炮（第一个当炮架）
         for dr, dc in _ORTHO:
             first = second = -1
+            # 每条直线上只需记住最先遇到的两颗棋，
+            # 分别用来判断敌车直攻和敌炮隔子攻击。
             for i in geo.ray(ki, dr, dc):
                 if (occ >> i) & 1:
                     if first < 0:
@@ -419,6 +467,8 @@ class ChessBoard(BaseBoard):
             mr, mc = kr - dr, kc - dc
             if not (0 <= mr < ROWS and 0 <= mc < COLS):
                 continue
+            # 只有这个起点真的有对方的马，才需要接着检查马腿。
+            # 马腿畅通就说明己方正在被将军。
             if not (horses >> (mr * COLS + mc)) & 1:
                 continue
             lr = mr + (dr // 2 if abs(dr) == 2 else 0)
@@ -432,6 +482,7 @@ class ChessBoard(BaseBoard):
         if (0 <= pr < ROWS and 0 <= pc < COLS
                 and (pawns >> (pr * COLS + pc)) & 1):
             return True
+        # 再看将帅的左右两格。只有过河的敌兵或敌卒才有横向攻击能力。
         for dc in (-1, 1):
             pr, pc = kr, kc + dc
             if not (0 <= pr < ROWS and 0 <= pc < COLS):
@@ -464,11 +515,14 @@ class ChessBoard(BaseBoard):
         """
         fr, fc = decode_sq(src)
         tr, tc = decode_sq(dst)
+        # 保存终点原来的棋子。即使这次试走把它吃掉了，稍后也能原样放回。
         saved = self.board[tr][tc]
         moving = self.board[fr][fc]
         self.board[fr][fc] = EMPTY
         self.board[tr][tc] = moving
 
+        # 除了挪动棋盘上的棋子，还要更新查找用的二进制位置。
+        # sb 代表起点，tb 代表终点。
         sb, tb = 1 << src, 1 << dst
         ms, mk = moving // 10, moving % 10
         bb.side[ms] = (bb.side[ms] & ~sb) | tb
@@ -479,6 +533,8 @@ class ChessBoard(BaseBoard):
             bb.kind[sk] &= ~tb
         bb.occ = bb.side[BLACK] | bb.side[WHITE]
 
+        # 先定义好撤销操作，等外面查完将军和照面再调用。
+        # 移动的棋和被吃的棋都要还原。
         def restore() -> None:
             self.board[fr][fc] = moving
             self.board[tr][tc] = saved
@@ -496,6 +552,7 @@ class ChessBoard(BaseBoard):
         if bb is None:
             bb = self._bitboards()
         fr, fc = decode_sq(src)
+        # 先确认起点是这一方的棋，再看终点是否符合它的走法。比如车不能斜着走。
         if piece_side(self.board[fr][fc]) != side:
             return False
         if dst not in self._pseudo_targets(fr, fc, self.board[fr][fc], bb):
@@ -503,6 +560,8 @@ class ChessBoard(BaseBoard):
         # 临时走出候选步，排除让己方受将或两将照面的走法，随后撤回试走。
         restore = self._try_move_bb(src, dst, bb)
         try:
+            # 例如一辆车本来挡在两将中间，横移虽符合车的走法，
+            # 但会暴露两将，因此这步仍要排除。
             ok = not self._in_check(side, bb) and not self._facing_kings(bb)
         finally:
             restore()
@@ -514,6 +573,8 @@ class ChessBoard(BaseBoard):
         未命中时才由 get_legal_moves 构建位板做规则计算。
         连续重复状态会影响合法步集合，必须一并进键，避免不同历史误命中。
         """
+        # 把谁走、棋子摆在哪里、最近有没有重复走法合起来，
+        # 作为查找同一局面的依据。
         side = self.current_player
         return (side, tuple(tuple(row) for row in self.board),
                 self._repeat_streak.get(side, 0),
@@ -522,6 +583,7 @@ class ChessBoard(BaseBoard):
     def get_legal_moves(self) -> List[Tuple[int, int]]:
         key = self._cache_key()
         cached = self._legal_cache.get(key)
+        # 以前算过这个局面就直接复制走法列表，省去逐步试走、查将军、撤销的过程。
         if cached is not None:
             return list(cached)
         bb = self._bitboards()
@@ -530,6 +592,7 @@ class ChessBoard(BaseBoard):
         moves = [(src, dst) for src, dst in self._pseudo_moves(side, bb)
                  if self._is_legal_move(src, dst, side, bb)
                  and not self._repeat_blocked((src, dst), side)]
+        # 最多保留一批近期算过的局面，容器超过这里的阈值后清空，再记下本次答案。
         if len(self._legal_cache) > 2048:
             self._legal_cache.clear()
         self._legal_cache[key] = tuple(moves)
@@ -561,12 +624,16 @@ class ChessBoard(BaseBoard):
         fr, fc = decode_sq(src)
         tr, tc = decode_sq(dst)
         side = self.current_player
+        # 把起点的棋子移到终点，再清空起点。
+        # 终点若原来有对方棋子，这一步就完成了吃子。
         self.board[tr][tc] = self.board[fr][fc]
         self.board[fr][fc] = EMPTY
         self.last_move = (src, dst)
         self.move_count += 1
         self._note_move(src, dst, side)
         self._record_move(tr, tc, side)
+        # 换到下一方再判终局。
+        # 如果下一方已经没有任何合法走法，胜者就是刚走完棋的这一方。
         self._swap_player()
         self._check_game_end()
 
@@ -581,6 +648,8 @@ class ChessBoard(BaseBoard):
         return True
 
     def apply_move(self, move: Tuple[int, int]) -> bool:
+        # 正式走棋先检查输入。
+        # 例如起点和终点都必须是 0 到 89 的整数编号，然后才检查具体棋规。
         if self.game_over or not isinstance(move, tuple) or len(move) != 2:
             return False
         src, dst = move
@@ -602,6 +671,8 @@ class ChessBoard(BaseBoard):
         AI 推演（MCTS rollout / 进化算法解码）每步只需移动棋子和切换回合，
         重复做完整的将军过滤会把 10 秒预算全耗在规则层。
         """
+        # 这是模拟时的快速走法。
+        # 它直接移动棋子、更新重复次数并换方，省去常规走法中的终局检查。
         src, dst = move
         fr, fc = decode_sq(src)
         tr, tc = decode_sq(dst)
@@ -642,6 +713,8 @@ class ChessBoard(BaseBoard):
 
     def piece_values(self, side: int) -> int:
         """简易子力总分，供评估函数使用。"""
+        # 把棋子换成便于比较的分值。比如一辆车按 900 算，
+        # 两匹马共 800，前者在子力上多 100 分。
         values = {KING: 10000, ROOK: 900, CANNON: 450, HORSE: 400,
                   ELEPHANT: 200, ADVISOR: 200, PAWN: 100}
         total = 0

@@ -41,11 +41,14 @@ class MoveTimer:
 
     def start(self) -> None:
         """记录当前时刻作为计时起点。"""
+        # 记下开始时刻。后面用当前时刻减去它，就知道这一手已经想了多久。
         self._start = move_clock.get()()
 
     @property
     def timeout(self) -> bool:
         """是否已经超过时间上限；未设置上限时恒为 False。"""
+        # 例如时限设为 2 秒，到达 2 秒就返回 True。
+        # 时限为 0 时，搜索还可以靠深度或轮数结束。
         if self.limit <= 0:
             return False
         return self.elapsed() >= self.limit

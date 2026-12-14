@@ -50,10 +50,14 @@ class BaseAI(ABC):
 
     def _begin_think(self) -> None:
         """开启新一步思考：重置思考状态。"""
+        # self 是正在选步的 AI。
+        # 把算法名和执棋方交给 think，清掉上一手留下的进度与候选。
         self.think.reset(self.name, self.player)
 
     def _emit(self, on_progress) -> None:
         """向界面推送一次思考进度（若提供了回调）。"""
+        # on_progress 是调用方交进来的函数。
+        # 调用它时，把目前的思考进度发出去，搜索之后还会继续。
         if on_progress is not None:
             on_progress(self.think)
 

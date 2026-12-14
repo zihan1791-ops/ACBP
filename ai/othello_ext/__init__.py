@@ -38,6 +38,7 @@ def eval_path() -> Path:
 def is_available() -> bool:
     """只做文件存在性检查：不装包、不启动进程、不读权重内容。"""
     try:
+        # 先确认能找到引擎程序和评分数据文件，两者都存在才尝试求解。
         return exe_path().is_file() and eval_path().is_file()
     except OSError:
         return False
@@ -45,6 +46,7 @@ def is_available() -> bool:
 
 def level() -> int:
     try:
+        # 读取设定的求解等级，把它限制在 1 到 60 之间。没有设置时用 18。
         return max(1, min(60, int(os.environ.get("ACBP_EDAX_LEVEL", "18"))))
     except ValueError:
         return 18
@@ -52,6 +54,7 @@ def level() -> int:
 
 def time_limit() -> float:
     try:
+        # 这里限制的是等待外部引擎答复的秒数，传给启动它的 subprocess.run。
         return max(0.5, min(60.0, float(os.environ.get("ACBP_EDAX_TIME", "8.0"))))
     except ValueError:
         return 8.0

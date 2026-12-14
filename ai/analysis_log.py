@@ -25,12 +25,18 @@ class Recording:
         game = next(k for k, cls in BOARD_CLASSES.items() if isinstance(board, cls))
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         side = "黑" if ai.player == 1 else "白"
+        # 每次选步使用独立文件。例如棋盘上已下完 7 手，
+        # 当前记录名里写的就是即将下的第 8 手。
         self.path = folder / f"{stamp}_{game}_{board.move_count+1:03}_{side}_{ai.name}_{uuid4().hex[:6]}.sqlite"
         self.db = sqlite3.connect(self.path)
         self.enabled = True
         # 使用 WAL，让分析窗口能在搜索写入新事件的同时读取已提交的记录。
         self.db.execute("pragma journal_mode=WAL")
         self.db.execute("pragma synchronous=NORMAL")
+        # 四张表分工不同。meta 保存起点，
+        # nodes 描述从哪个局面走哪一步能到下一个局面。
+        # events 按先后次序记发生了什么，
+        # stats 记每个节点在当时的分数、访问数等。
         self.db.executescript("""
             create table meta(data text);
             create table events(step integer primary key, node integer, kind text, data text);
@@ -46,6 +52,8 @@ class Recording:
             if hasattr(board, key):
                 info[key] = getattr(board, key)
         self.db.execute("insert into meta values (?)", (dumps(info),))
+        # 事件数 step 和模拟轮数 iteration 分别计算。
+        # 一次模拟可能既创建了新节点，又产生了回传事件。
         self.step = 0
         self.iteration = 0
         self.last_commit = time.monotonic()
@@ -68,6 +76,8 @@ class Recording:
     def event(self, node, kind, data=None):
         self.step += 1
         # Commit previous complete events before starting the next one.
+        # 每隔一段时间或累计一批事件，
+        # 就把前面写完的内容提交给数据库，分析器这时能读到新进度。
         if self.step % 512 == 0 or time.monotonic() - self.last_commit >= .12:
             self.commit()
             self.last_commit = time.monotonic()
@@ -83,6 +93,8 @@ class Recording:
         return node
 
     def stat(self, node, state):
+        # 同一个节点可以留下多次统计。
+        # 例如回看第 5 轮时，分析器能查出当时的访问数。
         self.write("insert into stats values (?,?,?)", (node, self.step, dumps(state)))
 
     def simulation(self, leaf, outcome, moves):
@@ -94,6 +106,8 @@ class Recording:
             leaf = leaf.parent
 
     def returned(self, node, score, alpha, beta, bound):
+        # Alpha-Beta 从一个局面往上一层交回分数时，
+        # 也要记录该分数是准确值、上界还是下界。
         self.event(node, "返回")
         self.stat(node, dict(score=score, alpha=alpha, beta=beta, bound=bound))
 
@@ -109,6 +123,8 @@ def record_search(select_move):
             except (OSError, sqlite3.Error) as exc:
                 log_warn(f"无法创建搜索记录：{exc}")
         try:
+            # 到这里才由算法挑选实际走法。
+            # 等它返回，再记录“完成”，供树窗口定位最终选择。
             move = select_move(ai, board, on_progress)
             if ai.record:
                 ai.record.event(ai.record.root, "完成", dict(move=move, note=ai.think.note))

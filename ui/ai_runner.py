@@ -62,6 +62,8 @@ def _worker(task_q, result_q) -> None:
         task = task_q.get()
         if task is None:                     # 显式退出信号
             return
+        # 取出这一手的任务。gen 是任务编号，
+        # board 是要分析的棋盘，algo 决定用哪种算法。
         gen, board, algo, player, cfg_dict = task
         try:
             ai = create_ai(algo, player, SimpleNamespace(**cfg_dict))
@@ -76,6 +78,8 @@ def _worker(task_q, result_q) -> None:
             def on_progress(think, _q=result_q, _gen=gen):
                 nonlocal last_emit
                 now = time.monotonic()
+                # 进度变化很快，间隔过短的消息可以跳过。
+                # 最终走法会由后面的 done 消息单独传回。
                 if now - last_emit < _PROGRESS_INTERVAL:
                     return
                 last_emit = now
@@ -138,6 +142,8 @@ class AiRunner:
         """提交一步搜索任务；board 应由调用方传入 copy() 后的快照。"""
         if self.failed or not self._ensure_started():
             return False
+        # 每提交一手就换一个编号。
+        # 即使上一手的结果来晚了，主窗口也能认出它属于旧任务。
         self.gen += 1
         try:
             self._task_q.put((self.gen, board, algo, player, cfg_dict))
@@ -173,6 +179,8 @@ class AiRunner:
                 terminal = msg
             else:
                 latest = msg
+        # 一次可能读到多条进度和最终结果。
+        # 优先交回最终结果，只有本次任务结束才能接受下一手。
         if terminal is not None:
             if terminal[1] == self.gen:
                 self.busy = False

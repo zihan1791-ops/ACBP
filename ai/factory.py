@@ -17,6 +17,8 @@ from .evolution import (ImprovedGeneticAI, DifferentialEvolutionAI,
 from utils.logger import log_warn
 
 # 算法标识 → 算法类 的注册表
+# 左边是菜单和配置使用的算法名，右边是实现该算法的类。
+# 比如选 mcts，后面就会创建 MCTSAI。
 _REGISTRY = {
     "mcts": MCTSAI,
     "alphabeta": AlphaBetaAI,
@@ -39,6 +41,7 @@ def create_ai(algo_name: Optional[str], player: int, config) -> Optional[BaseAI]
     返回：
         对应 AI 实例；algo_name 为 None 时返回 None。
     """
+    # 算法名为 None 表示这一方由人来下，对局程序会等待玩家点击棋盘。
     if algo_name is None:
         return None
 

@@ -216,6 +216,8 @@ class GameScene:
         self.board_view.board = self.ctrl.board
         self.board_view._layout()
 
+        # 每帧都看一次是否轮到 AI。
+        # 第一次进入时提交棋盘，后续进入时检查有没有进度或结果。
         if not self.ctrl.is_over and self.ctrl.current_is_ai:
             self._pump_ai()
 
@@ -268,6 +270,8 @@ class GameScene:
             self._fallback_sync("AI 进程不可用，已回退同步模式")
             return
 
+        # 同一手已经在后台计算时，跳过提交步骤，
+        # 避免界面每刷新一次就重新启动一次搜索。
         if not runner.busy:
             player = self.ctrl.current_player
             ai = player.ai
@@ -305,6 +309,8 @@ class GameScene:
                 self.ctrl.last_event = "AI 响应超时，正在重试"
             return
 
+        # 悔棋或重开后，旧任务的编号会和当前编号不同。
+        # 这样的结果即使到达了，也不会拿来落子。
         if msg is None or msg[1] != runner.gen or msg[0] == "analysis_alive":
             return                      # 无新消息 / 过期世代的结果
 
@@ -312,6 +318,7 @@ class GameScene:
         if not self.ctrl.is_over and self.ctrl.current_is_ai:
             think = self.ctrl.current_player.ai.think
         kind = msg[0]
+        # progress 只更新思考面板，等收到 done 才把选出的走法送到棋盘。
         if kind == "progress":
             if think is not None:
                 self._apply_snapshot(think, msg[2])
